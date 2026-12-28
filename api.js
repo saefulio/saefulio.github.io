@@ -1,6 +1,6 @@
 /**
  * api.js — Klien API Bebas CORS (POST text/plain;charset=utf-8)
- * Terhubung ke Code.gs & Auth.gs
+ * Tahap 2 (Auth) + Gelombang A (Biodata, Manajemen Akun, Kelas/TA, Pengaturan, Program)
  */
 window.LMS_API = (function () {
   'use strict';
@@ -77,9 +77,8 @@ window.LMS_API = (function () {
     clearToken: clearToken,
     call: call,
 
-    health: function () {
-      return call('health', {}, { skipAuth: true });
-    },
+    // === Auth (Tahap 2) ===
+    health: function () { return call('health', {}, { skipAuth: true }); },
     login: function (identifier, password) {
       return call('login', { identifier: identifier, password: password }, { skipAuth: true })
         .then(function (res) {
@@ -88,33 +87,66 @@ window.LMS_API = (function () {
         });
     },
     logout: function () {
-      return call('logout', {}).then(function (res) {
-        clearToken();
-        return res;
-      });
+      return call('logout', {}).then(function (res) { clearToken(); return res; });
     },
-    me: function () {
-      return call('me', {});
-    },
+    me: function () { return call('me', {}); },
     forceChangePassword: function (newPassword) {
       return call('forceChangePassword', { new_password: newPassword })
-        .then(function (res) {
-          if (res && res.ok && res.token) setToken(res.token);
-          return res;
-        });
+        .then(function (res) { if (res && res.ok && res.token) setToken(res.token); return res; });
     },
     changePassword: function (oldPassword, newPassword) {
       return call('changePassword', { old_password: oldPassword, new_password: newPassword })
-        .then(function (res) {
-          if (res && res.ok && res.token) setToken(res.token);
-          return res;
-        });
+        .then(function (res) { if (res && res.ok && res.token) setToken(res.token); return res; });
     },
-    resetPassword: function (targetUserId) {
-      return call('resetPassword', { target_user_id: targetUserId });
+    resetPassword: function (targetUserId) { return call('resetPassword', { target_user_id: targetUserId }); },
+    unlockAccount: function (targetUserId) { return call('unlockAccount', { target_user_id: targetUserId }); },
+
+    // === Biodata Siswa (12 field) ===
+    getBiodataList: function (filters) { return call('getBiodataList', filters || {}); },
+    getBiodata: function (siswaId) { return call('getBiodata', { siswa_id: siswaId }); },
+    updateBiodata: function (siswaId, fields, taId) {
+      return call('updateBiodata', { siswa_id: siswaId, fields: fields, tahun_ajaran_id: taId || '' });
     },
-    unlockAccount: function (targetUserId) {
-      return call('unlockAccount', { target_user_id: targetUserId });
-    }
+
+    // === Manajemen Akun (Admin) ===
+    listAccounts: function (filters) { return call('listAccounts', filters || {}); },
+    createAccount: function (data) { return call('createAccount', data || {}); },
+    importAccounts: function (rows) { return call('importAccounts', { rows: rows || [] }); },
+    updateAccount: function (data) { return call('updateAccount', data || {}); },
+    deactivateAccount: function (targetUserId, alasan) {
+      return call('deactivateAccount', { target_user_id: targetUserId, alasan_nonaktif: alasan || '' });
+    },
+    reactivateAccount: function (targetUserId) { return call('reactivateAccount', { target_user_id: targetUserId }); },
+    deleteAccountPermanent: function (targetUserId, confirmText) {
+      return call('deleteAccountPermanent', { target_user_id: targetUserId, confirm_text: confirmText });
+    },
+
+    // === Kelas, Tahun Ajaran (wali_kelas_id), Mapel & Pengajar ===
+    getMasterOverview: function (taId) { return call('getMasterOverview', { tahun_ajaran_id: taId || '' }); },
+    saveTahunAjaran: function (data) { return call('saveTahunAjaran', data || {}); },
+    switchTahunAjaran: function (mode, extra) {
+      var p = Object.assign({ mode: mode }, extra || {});
+      return call('switchTahunAjaran', p);
+    },
+    promoteStudents: function (data) { return call('promoteStudents', data || {}); },
+    saveKelas: function (data) { return call('saveKelas', data || {}); },
+    assignWaliKelas: function (kelasId, waliKelasId) {
+      return call('assignWaliKelas', { kelas_id: kelasId, wali_kelas_id: waliKelasId || '' });
+    },
+    setClassEnrollment: function (siswaId, kelasId, mode, noAbsen, taId) {
+      return call('setClassEnrollment', {
+        siswa_id: siswaId, kelas_id: kelasId || '', mode: mode || 'ENROLL',
+        no_absen: noAbsen || 0, tahun_ajaran_id: taId || ''
+      });
+    },
+    saveMapel: function (data) { return call('saveMapel', data || {}); },
+    savePengajarKelas: function (data) { return call('savePengajarKelas', data || {}); },
+
+    // === Pengaturan & Program Sekolah ===
+    getSettings: function () { return call('getSettings', {}); },
+    updateSettings: function (settings) { return call('updateSettings', { settings: settings || {} }); },
+    listPrograms: function (taId) { return call('listPrograms', { tahun_ajaran_id: taId || '' }); },
+    saveProgram: function (data) { return call('saveProgram', data || {}); },
+    deleteProgram: function (id) { return call('deleteProgram', { id: id }); }
   };
 })();
