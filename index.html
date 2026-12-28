@@ -279,7 +279,12 @@
       position: sticky; top: 0; height: 100vh; height: 100dvh; z-index: 40;
       transition: transform 0.28s var(--ease), background 0.28s var(--ease), border-color 0.28s var(--ease);
     }
-    .sidebar-scroll { overflow-y: auto; padding-right: 2px; }
+    .sidebar-scroll {
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-right: 2px;
+      scrollbar-gutter: stable;
+    }
     .sb-brand {
       display: flex; align-items: center; gap: 11px;
       padding: 4px 6px 16px; margin-bottom: 8px; border-bottom: 1px solid var(--border);
@@ -706,7 +711,12 @@
 .nav-list .nav-btn.active { background: transparent; box-shadow: none; }
 .nav-glider { position:absolute; left:0; right:0; top:0; border-radius:12px; background:var(--primary);
   box-shadow:0 8px 18px -8px rgba(29,94,240,.55); transition: transform .5s var(--spring), height .3s var(--ease); }
-.nav-btn:not(.active):hover { transform: translateX(4px); }
+/* Hover tetap hidup, tetapi yang bergerak hanya isi tombol.
+   Area klik tidak ikut bergeser sehingga hover di dekat tepi scrollbar stabil. */
+.nav-btn:not(.active):hover { transform: none; }
+.nav-btn > span:not(.nav-badge) { transition: transform .18s var(--ease-spring); }
+.nav-btn:not(.active):hover > svg,
+.nav-btn:not(.active):hover > span:not(.nav-badge) { transform: translateX(4px); }
 .st-active-bar { transition: transform .5s var(--spring), width .3s var(--ease); }
 .st-nav-btn.active > svg { animation: hop .55s var(--spring); }
 @keyframes hop { 0%{transform:none} 35%{transform:translateY(-7px) scale(1.15)} 70%{transform:translateY(1px) scale(1.12,.88)} 100%{transform:none} }
@@ -1900,14 +1910,14 @@ window.Motion = (function () {
             '<div class="hero-card hero-emerald parallax-hero ripple-host reveal" style="--stagger:45ms;" data-action="nav" data-tab="tabungan">' +
               '<div class="hero-ico">' + IC.piggy + '</div>' +
               '<div class="hero-kicker">Laci 1 &bull; Saldo Tabungan Kelas</div>' +
-              '<div class="hero-val tabular"' + (tb ? ' data-countup="' + (Number(tb.total_saldo) || 0) + '"' : '') + '>' + (tb ? rp(tb.total_saldo) : (state.tbLoading ? 'Memuat...' : 'Lihat Saldo')) + '</div>' +
+              '<div class="hero-val tabular"' + (tb ? ' data-countup="' + (Number(tb.total_saldo) || 0) + '"' : '') + '>' + (tb ? rp(tb.total_saldo) : (state.tbLoading ? 'Memuat...' : (state.tbError ? 'Data belum tersedia' : 'Lihat Saldo'))) + '</div>' +
               '<div class="hero-sub">' + (tb ? (tb.jumlah_siswa + ' siswa &bull; ' + tb.jumlah_transaksi_aktif + ' transaksi aktif') : 'Dihitung dinamis dari baris AKTIF') + '</div>' +
               '<div class="hero-link">Buka Dasbor Tabungan &rarr;</div>' +
             '</div>' +
             '<div class="hero-card hero-indigo parallax-hero ripple-host reveal" style="--stagger:90ms;" data-action="nav" data-tab="program">' +
               '<div class="hero-ico">' + IC.card + '</div>' +
               '<div class="hero-kicker">Laci 2 &bull; Sisa Program Belum Disetor</div>' +
-              '<div class="hero-val tabular"' + (prgTotalSisa !== null ? ' data-countup="' + prgTotalSisa + '"' : '') + '>' + (prgTotalSisa !== null ? rp(prgTotalSisa) : (state.prgLoading ? 'Memuat...' : 'Lihat Program')) + '</div>' +
+              '<div class="hero-val tabular"' + (prgTotalSisa !== null ? ' data-countup="' + prgTotalSisa + '"' : '') + '>' + (prgTotalSisa !== null ? rp(prgTotalSisa) : (state.prgLoading ? 'Memuat...' : (state.prgError ? 'Data belum tersedia' : 'Lihat Program'))) + '</div>' +
               '<div class="hero-sub">' + (state.prgData ? (prgAktifCount + ' program aktif &bull; khusus internal') : 'Titipan sementara menuju bendahara') + '</div>' +
               '<div class="hero-link">Buka Dasbor Program &rarr;</div>' +
             '</div>' +
@@ -2113,23 +2123,101 @@ window.Motion = (function () {
         });
       }
 
-      async function loadStaffHomeSummary() {
+      // Pengaman agar respons lama tidak menimpa hasil permintaan yang lebih baru.
+      var homeSummaryRequestSeq = 0;
+      var homeSummaryRetryTimer = null;
+
+      async function loadStaffHomeSummary(options) {
+        options = options || {};
         if (!state.auth || state.auth.wajib_ganti_sandi) return;
         if (getRole() !== 'ADMIN' && !isWaliKelas()) return;
-        state.tbLoading = true; state.prgLoading = true;
-        render({ instant: true });
-        var results = await Promise.all([API.getTabunganDashboard(), API.getProgramDashboard()]);
-        state.tbLoading = false; state.prgLoading = false;
-        if (results[0] && results[0].ok !== false) {
-          state.tbData = results[0];
-          if (results[0].tahun_ajaran || typeof results[0].is_archive_mode === 'boolean') {
-            state.tahunAjaran = Object.assign({}, state.tahunAjaran, results[0].tahun_ajaran || {}, {
-              is_archive_mode: !!results[0].is_archive_mode
+
+        if (homeSummaryRetryTimer) {
+          clearTimeout(homeSummaryRetryTimer);
+          homeSummaryRetryTimer = null;
+        }
+
+        var requestId = ++homeSummaryRequestSeq;
+        var retryCount = Number(options.retryCount) || 0;
+        var hasTbCache = !!(state.tbData && state.tbData.kpi);
+        var hasPrgCache = !!state.prgData;
+        state.tbError = '';
+        state.prgError = '';
+        // Jika sudah ada data valid, pertahankan data itu selama refresh berjalan.
+        state.tbLoading = !hasTbCache;
+        state.prgLoading = !hasPrgCache;
+        if (!hasTbCache || !hasPrgCache) render({ instant: true });
+
+        var results;
+        try {
+          results = await Promise.all([
+            API.getTabunganDashboard(),
+            API.getProgramDashboard()
+          ]);
+        } catch (err) {
+          var message = err && err.message ? err.message : 'Permintaan dashboard gagal.';
+          results = [
+            { ok: false, code: 'CLIENT_ERROR', message: message },
+            { ok: false, code: 'CLIENT_ERROR', message: message }
+          ];
+        }
+
+        // Abaikan respons dari request yang sudah digantikan oleh request lebih baru.
+        if (requestId !== homeSummaryRequestSeq || !state.auth) return;
+
+        var tbRes = results && results[0];
+        var prgRes = results && results[1];
+        var tbValid = !!(
+          tbRes && tbRes.ok === true && tbRes.kpi &&
+          Number.isFinite(Number(tbRes.kpi.total_saldo)) &&
+          Array.isArray(tbRes.students)
+        );
+        var prgValid = !!(
+          prgRes && prgRes.ok === true &&
+          Array.isArray(prgRes.programs) &&
+          Number.isFinite(Number(prgRes.total_sisa_belum_disetor_semua_aktif))
+        );
+
+        if (tbValid) {
+          state.tbData = tbRes;
+          state.tbError = '';
+          if (tbRes.tahun_ajaran || typeof tbRes.is_archive_mode === 'boolean') {
+            state.tahunAjaran = Object.assign({}, state.tahunAjaran, tbRes.tahun_ajaran || {}, {
+              is_archive_mode: !!tbRes.is_archive_mode
             });
           }
+        } else {
+          state.tbError = (tbRes && tbRes.message) || 'Data tabungan belum berhasil dimuat.';
         }
-        if (results[1] && results[1].ok !== false) state.prgData = results[1];
+
+        if (prgValid) {
+          state.prgData = prgRes;
+          state.prgError = '';
+        } else {
+          state.prgError = (prgRes && prgRes.message) || 'Data program belum berhasil dimuat.';
+        }
+
+        state.tbLoading = false;
+        state.prgLoading = false;
         render({ instant: true });
+
+        // Sesi kedaluwarsa tidak boleh di-retry sebagai gangguan jaringan.
+        var authFailure = [tbRes, prgRes].some(function (res) {
+          return res && (res.code === 'SESSION_EXPIRED' || res.code === 'UNAUTHORIZED');
+        });
+        if (authFailure) {
+          handleSessionExpired('Sesi telah berakhir. Silakan masuk kembali.');
+          return;
+        }
+
+        // Retry terbatas untuk timeout, jaringan, atau gangguan sementara server.
+        if ((!tbValid || !prgValid) && retryCount < 2) {
+          var delay = retryCount === 0 ? 1800 : 4500;
+          homeSummaryRetryTimer = setTimeout(function () {
+            homeSummaryRetryTimer = null;
+            loadStaffHomeSummary({ retryCount: retryCount + 1 });
+          }, delay);
+        }
       }
 
       /* ================= EVENT DELEGATION ================= */
@@ -2329,11 +2417,23 @@ window.Motion = (function () {
             render({ instant: true });
           }
           var meRes = await API.me();
-          if (meRes && meRes.ok !== false) {
+          if (meRes && meRes.ok === true) {
             meRes.token = savedTok;
             hydrateFromLoginPayload(meRes);
             render({ instant: true });
             if (!state.auth.wajib_ganti_sandi) loadStaffHomeSummary();
+          } else if (meta && meta.user) {
+            // Jika validasi profil gagal sementara, jangan biarkan dashboard cache
+            // berhenti di placeholder. Endpoint ringkasan tetap memvalidasi token
+            // dan hak aksesnya sendiri di backend.
+            var expired = meRes && (
+              meRes.code === 'SESSION_EXPIRED' || meRes.code === 'UNAUTHORIZED'
+            );
+            if (expired) {
+              handleSessionExpired('Sesi telah berakhir. Silakan masuk kembali.');
+            } else if (!state.auth.wajib_ganti_sandi) {
+              loadStaffHomeSummary();
+            }
           }
         })();
       } catch (err) {
