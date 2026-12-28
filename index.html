@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1d5ef0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://drive.google.com https://lh3.googleusercontent.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com;" />
   <title>Portal LMS Sekolah</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231d5ef0'/%3E%3Cpath d='M32 16 12 26l20 10 20-10-20-10Z' fill='none' stroke='%23ffffff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M20 30v10c0 4 5.4 7 12 7s12-3 12-7V30' fill='none' stroke='%23ffffff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -978,8 +979,8 @@ window.Motion = (function () {
   return { before: before, after: after, go: go, theme: theme, celebrate: celebrate, shake: shake };
 })();
 </script>
-  <script src="config.js"></script>
-  <script src="api.js"></script>
+  <script src="config.js?v=8.1"></script>
+  <script src="api.js?v=8.1"></script>
   <script>
     (function () {
       'use strict';
@@ -1039,6 +1040,11 @@ window.Motion = (function () {
           .replace(/"/g, '&quot;')
           .replace(/'/g, '&apos;');
       }
+      function safeCsvCell(val) {
+        var s = String(val == null ? '' : val);
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+      }
       function rp(num) {
         var n = Math.round(Number(num) || 0);
         var neg = n < 0;
@@ -1093,7 +1099,7 @@ window.Motion = (function () {
       }
       function driveDirectUrl(urlOrId) {
         var id = extractDriveId(urlOrId);
-        return id ? ('https://drive.google.com/uc?export=view&id=' + encodeURIComponent(id)) : '';
+        return id ? ('https://drive.google.com/thumbnail?id=' + encodeURIComponent(id)  + '&sz=w1000') : '';
       }
       function formatSeconds(sec) {
         var s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -2251,8 +2257,10 @@ window.Motion = (function () {
         else if (act === 'toast-forgot') showToast('Hubungi Wali Kelas (Siswa/Ortu) atau Admin Sekolah untuk reset kata sandi.');
         else if (act === 'sb-toggle' || act === 'sb-close') {
           state.sbOpen = act === 'sb-toggle' && !state.sbOpen;
-          document.querySelector('.sidebar').classList.toggle('open', state.sbOpen);
-          document.querySelector('.sb-backdrop').classList.toggle('open', state.sbOpen);
+          var sbEl = document.querySelector('.sidebar');
+          var bdEl = document.querySelector('.sb-backdrop');
+          if (sbEl) sbEl.classList.toggle('open', state.sbOpen);
+          if (bdEl) bdEl.classList.toggle('open', state.sbOpen);
         }
         else if (act === 'nav') {
           var order = Array.prototype.map.call(document.querySelectorAll('.nav-btn, .st-nav-btn'), function (n) { return n.getAttribute('data-tab'); });
