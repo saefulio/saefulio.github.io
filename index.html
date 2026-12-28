@@ -980,7 +980,11 @@ window.Motion = (function () {
 })();
 </script>
   <script src="config.js?v=8.1"></script>
+  <script src="config.js?v=8.1"></script>
   <script src="api.js?v=8.1"></script>
+  <script src="modules/mod-biodata-admin.js?v=8.1"></script>
+  <script src="modules/mod-keuangan.js?v=8.1"></script>
+  <script src="modules/mod-ujian.js?v=8.1"></script>
   <script>
     (function () {
       'use strict';
@@ -1979,7 +1983,7 @@ window.Motion = (function () {
             ujian: ['Bank Soal & Ujian', '2 lapis: paket ujian, impor CSV 10 kolom, susulan & anti-curang.', 'getExamList'],
             pesan: ['Pesan & Pengumuman', 'Komunikasi dua arah Pengumuman Kelas & Chat 1-lawan-1.', 'getMessages'],
             modul_ai: ['Asisten Modul Ajar', 'Generator modul ajar terpandu tanpa data pribadi siswa.', 'generateModuleAI'],
-            pengaturan: ['Pengaturan & Arsip', 'Sakelar Opsi B, edit biodata ortu, kuota AI & koneksi backend.', 'getSchoolSettings']
+            pengaturan: ['Pengaturan & Arsip', 'Sakelar Opsi B, edit biodata ortu, kuota AI & koneksi backend.', 'getSettings']
           };
           var mm = metaMap[state.nav] || ['Modul', '', ''];
           body = renderModulePending(mm[0], mm[1], mm[2]);
