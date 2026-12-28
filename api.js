@@ -31,7 +31,7 @@ window.LMS_API = (function () {
     }
 
     var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timeoutMs = Number(cfg.REQUEST_TIMEOUT_MS) || 20000;
+    var timeoutMs = Number(opts.timeoutMs) || Number(cfg.REQUEST_TIMEOUT_MS) || 30000;
     var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs) : null;
 
     var body = JSON.stringify({
@@ -55,7 +55,11 @@ window.LMS_API = (function () {
         try { data = JSON.parse(text); } catch (e) {
           return { ok: false, code: 'BAD_RESPONSE', message: 'Respons server bukan JSON valid.' };
         }
-        if (data && (data.code === 'SESSION_EXPIRED' || data.code === 'UNAUTHORIZED')) {
+        if (data && (
+          data.code === 'SESSION_EXPIRED' ||
+          data.code === 'UNAUTHORIZED' ||
+          data.code === 'ACCOUNT_DISABLED'
+        )) {
           clearToken();
         }
         return data;
@@ -111,7 +115,7 @@ window.LMS_API = (function () {
     // === Manajemen Akun (Admin) ===
     listAccounts: function (filters) { return call('listAccounts', filters || {}); },
     createAccount: function (data) { return call('createAccount', data || {}); },
-    importAccounts: function (rows) { return call('importAccounts', { rows: rows || [] }); },
+    importAccounts: function (rows) { return call('importAccounts', { rows: rows || [] }, { timeoutMs: 60000 }); },
     updateAccount: function (data) { return call('updateAccount', data || {}); },
     deactivateAccount: function (targetUserId, alasan) {
       return call('deactivateAccount', { target_user_id: targetUserId, alasan_nonaktif: alasan || '' });
