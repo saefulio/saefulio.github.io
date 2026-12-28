@@ -2022,31 +2022,42 @@
 
       /* ================= SAFE BOOTSTRAP ================= */
       try {
-     render();
-      (async function restoreSessionOnBoot() {
-      var raw = getRawAPI();
-      var savedTok = (raw && typeof raw.getToken === 'function') ? raw.getToken() : '';
-      if (!savedTok) return;
-      var meta = loadSessionMeta();
-      if (meta && meta.user) {
-        state.auth = {
-          token: savedTok,
-          expires_at: meta.expires_at || '',
-          wajib_ganti_sandi: !!meta.wajib_ganti_sandi,
-          user: meta.user
-        };
-        if (meta.sekolah) state.sekolah = Object.assign({}, state.sekolah, meta.sekolah);
-        if (meta.tahunAjaran) state.tahunAjaran = Object.assign({}, state.tahunAjaran, meta.tahunAjaran);
-        if (meta.pengaturan) state.pengaturan = Object.assign({}, state.pengaturan, meta.pengaturan);
-        if (Array.isArray(meta.anakList)) state.anakList = meta.anakList;
-        render({ instant: true });
-      }
-      var meRes = await API.me();
-      if (meRes && meRes.ok !== false) {
-        meRes.token = savedTok;
-        hydrateFromLoginPayload(meRes);
-        render({ instant: true });
-        if (!state.auth.wajib_ganti_sandi) loadStaffHomeSummary();
+        render();
+        (async function restoreSessionOnBoot() {
+          var raw = getRawAPI();
+          var savedTok = (raw && typeof raw.getToken === 'function') ? raw.getToken() : '';
+          if (!savedTok) return;
+          var meta = loadSessionMeta();
+          if (meta && meta.user) {
+            state.auth = {
+              token: savedTok,
+              expires_at: meta.expires_at || '',
+              wajib_ganti_sandi: !!meta.wajib_ganti_sandi,
+              user: meta.user
+            };
+            if (meta.sekolah) state.sekolah = Object.assign({}, state.sekolah, meta.sekolah);
+            if (meta.tahunAjaran) state.tahunAjaran = Object.assign({}, state.tahunAjaran, meta.tahunAjaran);
+            if (meta.pengaturan) state.pengaturan = Object.assign({}, state.pengaturan, meta.pengaturan);
+            if (Array.isArray(meta.anakList)) state.anakList = meta.anakList;
+            render({ instant: true });
+          }
+          var meRes = await API.me();
+          if (meRes && meRes.ok !== false) {
+            meRes.token = savedTok;
+            hydrateFromLoginPayload(meRes);
+            render({ instant: true });
+            if (!state.auth.wajib_ganti_sandi) loadStaffHomeSummary();
+          }
+        })();
+      } catch (err) {
+        var rootEl = document.getElementById('app');
+        if (rootEl) {
+          var msg = document.createElement('div');
+          msg.style.cssText = 'padding:24px;font-family:sans-serif;color:#be123c;';
+          msg.textContent = 'Terjadi kesalahan saat memuat aplikasi: ' + String(err && err.message ? err.message : err);
+          rootEl.innerHTML = '';
+          rootEl.appendChild(msg);
+        }
       }
     })();
   </script>
