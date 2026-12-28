@@ -1,6 +1,6 @@
 /**
  * api.js — Klien API Bebas CORS (POST text/plain;charset=utf-8)
- * Tahap 2 (Auth) + Gelombang A (Biodata, Manajemen Akun, Kelas/TA, Pengaturan, Program)
+ * Tahap 2 (Auth) + Gelombang A (Biodata, Akun, Kelas/TA, Program) + Gelombang B (Keuangan)
  */
 window.LMS_API = (function () {
   'use strict';
@@ -125,8 +125,7 @@ window.LMS_API = (function () {
     getMasterOverview: function (taId) { return call('getMasterOverview', { tahun_ajaran_id: taId || '' }); },
     saveTahunAjaran: function (data) { return call('saveTahunAjaran', data || {}); },
     switchTahunAjaran: function (mode, extra) {
-      var p = Object.assign({ mode: mode }, extra || {});
-      return call('switchTahunAjaran', p);
+      return call('switchTahunAjaran', Object.assign({ mode: mode }, extra || {}));
     },
     promoteStudents: function (data) { return call('promoteStudents', data || {}); },
     saveKelas: function (data) { return call('saveKelas', data || {}); },
@@ -147,6 +146,27 @@ window.LMS_API = (function () {
     updateSettings: function (settings) { return call('updateSettings', { settings: settings || {} }); },
     listPrograms: function (taId) { return call('listPrograms', { tahun_ajaran_id: taId || '' }); },
     saveProgram: function (data) { return call('saveProgram', data || {}); },
-    deleteProgram: function (id) { return call('deleteProgram', { id: id }); }
+    deleteProgram: function (id) { return call('deleteProgram', { id: id }); },
+
+    // === Keuangan Dua Laci (Gelombang B) ===
+    getTabunganDashboard: function (filters) { return call('getTabunganDashboard', filters || {}); },
+    getTabunganLedger: function (siswaId, includeCorrected) {
+      return call('getTabunganLedger', { siswa_id: siswaId, include_corrected: includeCorrected !== false });
+    },
+    recordTabungan: function (data) { return call('recordTabungan', data || {}); },
+    correctTabungan: function (data) { return call('correctTabungan', data || {}); },
+    getProgramDashboard: function (filters) { return call('getProgramDashboard', filters || {}); },
+    getPembayaranLedger: function (siswaId, programId, includeCorrected) {
+      return call('getPembayaranLedger', {
+        siswa_id: siswaId, program_id: programId, include_corrected: includeCorrected !== false
+      });
+    },
+    recordPembayaranProgram: function (data) { return call('recordPembayaranProgram', data || {}); },
+    correctPembayaranProgram: function (data) { return call('correctPembayaranProgram', data || {}); },
+    getSetoranManualList: function (filters) { return call('getSetoranManualList', filters || {}); },
+    recordSetoranManual: function (data) { return call('recordSetoranManual', data || {}); },
+    correctSetoranManual: function (data) { return call('correctSetoranManual', data || {}); },
+    getMyFinance: function (siswaId) { return call('getMyFinance', { siswa_id: siswaId || '' }); },
+    getFinanceExportData: function (data) { return call('getFinanceExportData', data || {}); }
   };
 })();
