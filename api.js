@@ -1,11 +1,24 @@
 /**
- * api.js — Klien API Bebas CORS (POST text/plain;charset=utf-8)
- * Tahap 2 (Auth) + Gelombang A (Biodata, Akun, Kelas/TA, Program) + Gelombang B (Keuangan)
+ * api.js — Klien API Adaptif (GAS <-> REST) + Retry Jitter + Micro-Cache Baca
+ * Memudahkan migrasi dari Google Apps Script ke server mandiri tanpa ubah UI.
  */
 window.LMS_API = (function () {
   'use strict';
 
   var TOKEN_KEY = 'lms_smpn1_session_token';
+  var _inFlight = {};
+  var _readCache = {};
+
+  var CACHEABLE_READS = {
+    me: true, getSettings: true, getMasterOverview: true,
+    listPrograms: true, getTabunganDashboard: true, getProgramDashboard: true,
+    getBiodataList: true, getMyFinance: true, getExamList: true
+  };
+  var HYBRID_REST_ACTIONS = {
+    login: true, logout: true, me: true,
+    startExamSession: true, saveExamAnswer: true, reportExamViolation: true,
+    submitExamSession: true, getExamMonitor: true
+  };
 
   function getToken() {
     try { return window.sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
@@ -16,38 +29,56 @@ window.LMS_API = (function () {
       else window.sessionStorage.removeItem(TOKEN_KEY);
     } catch (e) {}
   }
-  function clearToken() { setToken(''); }
+  function clearToken() { setToken(''); clearReadCache(); }
+  function clearReadCache() { _readCache = {}; }
 
-  function call(action, payload, opts) {
-    opts = opts || {};
+  function pickTransport(action) {
     var cfg = window.LMS_CONFIG || {};
-    var url = String(cfg.GAS_WEB_APP_URL || '').trim();
-    if (!url || url.indexOf('GANTI_DENGAN_DEPLOYMENT_ID') !== -1) {
-      return Promise.resolve({
-        ok: false,
-        code: 'CONFIG_MISSING',
-        message: 'URL Web App di config.js belum diisi.'
+    var mode = String(cfg.BACKEND_MODE || 'gas').toLowerCase();
+    if (mode === 'rest' && cfg.API_BASE_URL) return 'rest';
+    if (mode === 'hybrid' && cfg.API_BASE_URL && HYBRID_REST_ACTIONS[action]) return 'rest';
+    return 'gas';
+  }
+
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function sendOnce(action, payload, opts) {
+    var cfg = window.LMS_CONFIG || {};
+    var transport = pickTransport(action);
+    var timeoutMs = Number(cfg.REQUEST_TIMEOUT_MS) || 20000;
+    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs) : null;
+
+    var fetchPromise;
+    if (transport === 'rest') {
+      var base = String(cfg.API_BASE_URL).replace(/\/+$/, '');
+      var headers = { 'Content-Type': 'application/json' };
+      var tok = opts.skipAuth ? '' : getToken();
+      if (tok) headers.Authorization = 'Bearer ' + tok;
+      fetchPromise = fetch(base + '/v1/' + encodeURIComponent(action), {
+        method: 'POST', headers: headers, body: JSON.stringify(payload || {}),
+        signal: controller ? controller.signal : undefined
+      });
+    } else {
+      var url = String(cfg.GAS_WEB_APP_URL || '').trim();
+      if (!url || url.indexOf('GANTI_DENGAN_DEPLOYMENT_ID') !== -1) {
+        if (timer) clearTimeout(timer);
+        return Promise.resolve({ ok: false, code: 'CONFIG_MISSING', message: 'URL Web App di config.js belum diisi.' });
+      }
+      fetchPromise = fetch(url, {
+        method: 'POST', redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: action,
+          token: opts.skipAuth ? '' : getToken(),
+          payload: payload || {},
+          client_info: (navigator && navigator.userAgent) ? navigator.userAgent.slice(0, 140) : ''
+        }),
+        signal: controller ? controller.signal : undefined
       });
     }
 
-    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timeoutMs = Number(opts.timeoutMs) || Number(cfg.REQUEST_TIMEOUT_MS) || 30000;
-    var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs) : null;
-
-    var body = JSON.stringify({
-      action: action,
-      token: opts.skipAuth ? '' : getToken(),
-      payload: payload || {},
-      client_info: (navigator && navigator.userAgent) ? navigator.userAgent.slice(0, 140) : ''
-    });
-
-    return fetch(url, {
-      method: 'POST',
-      redirect: 'follow',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: body,
-      signal: controller ? controller.signal : undefined
-    })
+    return fetchPromise
       .then(function (res) { return res.text(); })
       .then(function (text) {
         if (timer) clearTimeout(timer);
@@ -55,13 +86,7 @@ window.LMS_API = (function () {
         try { data = JSON.parse(text); } catch (e) {
           return { ok: false, code: 'BAD_RESPONSE', message: 'Respons server bukan JSON valid.' };
         }
-        if (data && (
-          data.code === 'SESSION_EXPIRED' ||
-          data.code === 'UNAUTHORIZED' ||
-          data.code === 'ACCOUNT_DISABLED'
-        )) {
-          clearToken();
-        }
+        if (data && (data.code === 'SESSION_EXPIRED' || data.code === 'UNAUTHORIZED')) clearToken();
         return data;
       })
       .catch(function (err) {
@@ -70,107 +95,116 @@ window.LMS_API = (function () {
         return {
           ok: false,
           code: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
-          message: isTimeout ? 'Koneksi ke server melebihi batas waktu.' : 'Tidak dapat menghubungi server. Periksa koneksi internet.'
+          message: isTimeout ? 'Koneksi melebihi batas waktu.' : 'Tidak dapat menghubungi server. Periksa koneksi internet.'
         };
       });
   }
 
+  function call(action, payload, opts) {
+    opts = opts || {};
+    var cfg = window.LMS_CONFIG || {};
+    var isRead = !!CACHEABLE_READS[action] && !opts.noCache;
+    var reqKey = action + '|' + JSON.stringify(payload || {});
+    var ttl = Number(cfg.READ_CACHE_TTL_MS) || 25000;
+
+    if (isRead && _readCache[reqKey] && (Date.now() - _readCache[reqKey].t < ttl)) {
+      return Promise.resolve(_readCache[reqKey].data);
+    }
+    // Deduplikasi permintaan identik yang sedang berjalan
+    if (isRead && _inFlight[reqKey]) return _inFlight[reqKey];
+
+    var maxRetries = Math.min(3, Number(cfg.MAX_RETRIES) || 2);
+    var attempt = 0;
+
+    function execWithRetry() {
+      return sendOnce(action, payload, opts).then(function (res) {
+        var retryable = res && (res.code === 'SERVER_BUSY' || res.code === 'TIMEOUT' || res.code === 'NETWORK_ERROR');
+        if (retryable && attempt < maxRetries && action !== 'login') {
+          attempt++;
+          var waitMs = Math.min(3200, 450 * Math.pow(2, attempt) + Math.floor(Math.random() * 250));
+          return delay(waitMs).then(execWithRetry);
+        }
+        if (res && res.ok !== false) {
+          if (isRead) _readCache[reqKey] = { t: Date.now(), data: res };
+          else clearReadCache(); // setiap mutasi membersihkan cache baca
+        }
+        return res;
+      });
+    }
+
+    var p = execWithRetry().finally(function () { delete _inFlight[reqKey]; });
+    if (isRead) _inFlight[reqKey] = p;
+    return p;
+  }
+
   return {
-    getToken: getToken,
-    setToken: setToken,
-    clearToken: clearToken,
-    call: call,
-
-    // === Auth (Tahap 2) ===
-    health: function () { return call('health', {}, { skipAuth: true }); },
-    login: function (identifier, password) {
-      return call('login', { identifier: identifier, password: password }, { skipAuth: true })
-        .then(function (res) {
-          if (res && res.ok && res.token) setToken(res.token);
-          return res;
-        });
+    getToken: getToken, setToken: setToken, clearToken: clearToken, clearReadCache: clearReadCache, call: call,
+    health: function () { return call('health', {}, { skipAuth: true, noCache: true }); },
+    login: function (id, pw) {
+      return call('login', { identifier: id, password: pw }, { skipAuth: true, noCache: true })
+        .then(function (res) { if (res && res.ok && res.token) { clearReadCache(); setToken(res.token); } return res; });
     },
-    logout: function () {
-      return call('logout', {}).then(function (res) { clearToken(); return res; });
-    },
-    me: function () { return call('me', {}); },
-    forceChangePassword: function (newPassword) {
-      return call('forceChangePassword', { new_password: newPassword })
+    logout: function () { return call('logout', {}, { noCache: true }).then(function (r) { clearToken(); return r; }); },
+    me: function () { return call('me', {}, { noCache: true }); },
+    forceChangePassword: function (pw) {
+      return call('forceChangePassword', { new_password: pw }, { noCache: true })
         .then(function (res) { if (res && res.ok && res.token) setToken(res.token); return res; });
     },
-    changePassword: function (oldPassword, newPassword) {
-      return call('changePassword', { old_password: oldPassword, new_password: newPassword })
+    changePassword: function (oldPw, newPw) {
+      return call('changePassword', { old_password: oldPw, new_password: newPw }, { noCache: true })
         .then(function (res) { if (res && res.ok && res.token) setToken(res.token); return res; });
     },
-    resetPassword: function (targetUserId) { return call('resetPassword', { target_user_id: targetUserId }); },
-    unlockAccount: function (targetUserId) { return call('unlockAccount', { target_user_id: targetUserId }); },
-
-    // === Biodata Siswa (12 field) ===
-    getBiodataList: function (filters) { return call('getBiodataList', filters || {}); },
-    getBiodata: function (siswaId) { return call('getBiodata', { siswa_id: siswaId }); },
-    updateBiodata: function (siswaId, fields, taId) {
-      return call('updateBiodata', { siswa_id: siswaId, fields: fields, tahun_ajaran_id: taId || '' });
-    },
-
-    // === Manajemen Akun (Admin) ===
-    listAccounts: function (filters) { return call('listAccounts', filters || {}); },
-    createAccount: function (data) { return call('createAccount', data || {}); },
-    importAccounts: function (rows) { return call('importAccounts', { rows: rows || [] }, { timeoutMs: 60000 }); },
-    updateAccount: function (data) { return call('updateAccount', data || {}); },
-    deactivateAccount: function (targetUserId, alasan) {
-      return call('deactivateAccount', { target_user_id: targetUserId, alasan_nonaktif: alasan || '' });
-    },
-    reactivateAccount: function (targetUserId) { return call('reactivateAccount', { target_user_id: targetUserId }); },
-    deleteAccountPermanent: function (targetUserId, confirmText) {
-      return call('deleteAccountPermanent', { target_user_id: targetUserId, confirm_text: confirmText });
-    },
-
-    // === Kelas, Tahun Ajaran (wali_kelas_id), Mapel & Pengajar ===
+    resetPassword: function (id) { return call('resetPassword', { target_user_id: id }); },
+    unlockAccount: function (id) { return call('unlockAccount', { target_user_id: id }); },
+    getBiodataList: function (f) { return call('getBiodataList', f || {}); },
+    getBiodata: function (id) { return call('getBiodata', { siswa_id: id }); },
+    updateBiodata: function (id, fields, taId) { return call('updateBiodata', { siswa_id: id, fields: fields, tahun_ajaran_id: taId || '' }); },
+    listAccounts: function (f) { return call('listAccounts', f || {}, { noCache: true }); },
+    createAccount: function (d) { return call('createAccount', d || {}); },
+    importAccounts: function (rows) { return call('importAccounts', { rows: rows || [] }); },
+    updateAccount: function (d) { return call('updateAccount', d || {}); },
+    deactivateAccount: function (id, a) { return call('deactivateAccount', { target_user_id: id, alasan_nonaktif: a || '' }); },
+    reactivateAccount: function (id) { return call('reactivateAccount', { target_user_id: id }); },
+    deleteAccountPermanent: function (id, txt) { return call('deleteAccountPermanent', { target_user_id: id, confirm_text: txt }); },
     getMasterOverview: function (taId) { return call('getMasterOverview', { tahun_ajaran_id: taId || '' }); },
-    saveTahunAjaran: function (data) { return call('saveTahunAjaran', data || {}); },
-    switchTahunAjaran: function (mode, extra) {
-      return call('switchTahunAjaran', Object.assign({ mode: mode }, extra || {}));
+    saveTahunAjaran: function (d) { return call('saveTahunAjaran', d || {}); },
+    switchTahunAjaran: function (mode, extra) { return call('switchTahunAjaran', Object.assign({ mode: mode }, extra || {})); },
+    promoteStudents: function (d) { return call('promoteStudents', d || {}); },
+    saveKelas: function (d) { return call('saveKelas', d || {}); },
+    assignWaliKelas: function (kId, wId) { return call('assignWaliKelas', { kelas_id: kId, wali_kelas_id: wId || '' }); },
+    setClassEnrollment: function (sId, kId, mode, noAbsen, taId) {
+      return call('setClassEnrollment', { siswa_id: sId, kelas_id: kId || '', mode: mode || 'ENROLL', no_absen: noAbsen || 0, tahun_ajaran_id: taId || '' });
     },
-    promoteStudents: function (data) { return call('promoteStudents', data || {}); },
-    saveKelas: function (data) { return call('saveKelas', data || {}); },
-    assignWaliKelas: function (kelasId, waliKelasId) {
-      return call('assignWaliKelas', { kelas_id: kelasId, wali_kelas_id: waliKelasId || '' });
-    },
-    setClassEnrollment: function (siswaId, kelasId, mode, noAbsen, taId) {
-      return call('setClassEnrollment', {
-        siswa_id: siswaId, kelas_id: kelasId || '', mode: mode || 'ENROLL',
-        no_absen: noAbsen || 0, tahun_ajaran_id: taId || ''
-      });
-    },
-    saveMapel: function (data) { return call('saveMapel', data || {}); },
-    savePengajarKelas: function (data) { return call('savePengajarKelas', data || {}); },
-
-    // === Pengaturan & Program Sekolah ===
+    saveMapel: function (d) { return call('saveMapel', d || {}); },
+    savePengajarKelas: function (d) { return call('savePengajarKelas', d || {}); },
     getSettings: function () { return call('getSettings', {}); },
-    updateSettings: function (settings) { return call('updateSettings', { settings: settings || {} }); },
+    updateSettings: function (s) { return call('updateSettings', { settings: s || {} }); },
     listPrograms: function (taId) { return call('listPrograms', { tahun_ajaran_id: taId || '' }); },
-    saveProgram: function (data) { return call('saveProgram', data || {}); },
+    saveProgram: function (d) { return call('saveProgram', d || {}); },
     deleteProgram: function (id) { return call('deleteProgram', { id: id }); },
-
-    // === Keuangan Dua Laci (Gelombang B) ===
-    getTabunganDashboard: function (filters) { return call('getTabunganDashboard', filters || {}); },
-    getTabunganLedger: function (siswaId, includeCorrected) {
-      return call('getTabunganLedger', { siswa_id: siswaId, include_corrected: includeCorrected !== false });
-    },
-    recordTabungan: function (data) { return call('recordTabungan', data || {}); },
-    correctTabungan: function (data) { return call('correctTabungan', data || {}); },
-    getProgramDashboard: function (filters) { return call('getProgramDashboard', filters || {}); },
-    getPembayaranLedger: function (siswaId, programId, includeCorrected) {
-      return call('getPembayaranLedger', {
-        siswa_id: siswaId, program_id: programId, include_corrected: includeCorrected !== false
-      });
-    },
-    recordPembayaranProgram: function (data) { return call('recordPembayaranProgram', data || {}); },
-    correctPembayaranProgram: function (data) { return call('correctPembayaranProgram', data || {}); },
-    getSetoranManualList: function (filters) { return call('getSetoranManualList', filters || {}); },
-    recordSetoranManual: function (data) { return call('recordSetoranManual', data || {}); },
-    correctSetoranManual: function (data) { return call('correctSetoranManual', data || {}); },
-    getMyFinance: function (siswaId) { return call('getMyFinance', { siswa_id: siswaId || '' }); },
-    getFinanceExportData: function (data) { return call('getFinanceExportData', data || {}); }
+    getTabunganDashboard: function (f) { return call('getTabunganDashboard', f || {}); },
+    getTabunganLedger: function (id, inc) { return call('getTabunganLedger', { siswa_id: id, include_corrected: inc !== false }); },
+    recordTabungan: function (d) { return call('recordTabungan', d || {}); },
+    correctTabungan: function (d) { return call('correctTabungan', d || {}); },
+    getProgramDashboard: function (f) { return call('getProgramDashboard', f || {}); },
+    getPembayaranLedger: function (sId, pId, inc) { return call('getPembayaranLedger', { siswa_id: sId, program_id: pId, include_corrected: inc !== false }); },
+    recordPembayaranProgram: function (d) { return call('recordPembayaranProgram', d || {}); },
+    correctPembayaranProgram: function (d) { return call('correctPembayaranProgram', d || {}); },
+    getSetoranManualList: function (f) { return call('getSetoranManualList', f || {}); },
+    recordSetoranManual: function (d) { return call('recordSetoranManual', d || {}); },
+    correctSetoranManual: function (d) { return call('correctSetoranManual', d || {}); },
+    getMyFinance: function (sId) { return call('getMyFinance', { siswa_id: sId || '' }); },
+    getFinanceExportData: function (d) { return call('getFinanceExportData', d || {}, { noCache: true }); },
+    // UjianAntiCurang
+    getExamList: function () { return call('getExamList', {}); },
+    saveExam: function (d) { return call('saveExam', d || {}); },
+    saveExamQuestions: function (d) { return call('saveExamQuestions', d || {}); },
+    createExamSchedule: function (d) { return call('createExamSchedule', d || {}); },
+    startExamSession: function (d) { return call('startExamSession', d || {}, { noCache: true }); },
+    saveExamAnswer: function (d) { return call('saveExamAnswer', d || {}, { noCache: true }); },
+    reportExamViolation: function (d) { return call('reportExamViolation', d || {}, { noCache: true }); },
+    submitExamSession: function (d) { return call('submitExamSession', d || {}, { noCache: true }); },
+    unlockExamSession: function (id) { return call('unlockExamSession', { sesi_id: id }, { noCache: true }); },
+    getExamMonitor: function (jId) { return call('getExamMonitor', { jadwal_id: jId || '' }, { noCache: true }); }
   };
 })();
