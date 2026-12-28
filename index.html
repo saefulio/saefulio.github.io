@@ -905,49 +905,85 @@
         }
       }
 
-      var API = {
-        login: function (id, pw) { return callAPI('login', [id, pw], 'login'); },
-        logout: function () { return callAPI('logout', [], 'logout'); },
-        getTabunganDashboard: function (params) { return callAPI('getTabunganDashboard', params ? [params] : [], 'getTabunganDashboard'); },
-        getProgramDashboard: function (params) { return callAPI('getProgramDashboard', params ? [params] : [], 'getProgramDashboard'); },
-        recordTabungan: function (payload) { return callAPI('recordTabungan', [payload], 'recordTabungan'); },
-        recordPembayaranProgram: function (payload) { return callAPI('recordPembayaranProgram', [payload], 'recordPembayaranProgram'); },
-        recordSetoranManual: function (payload) { return callAPI('recordSetoranManual', [payload], 'recordSetoranManual'); },
-        getSetoranManualList: function (params) { return callAPI('getSetoranManualList', params ? [params] : [], 'getSetoranManualList'); },
-        getMyFinance: function (siswaId) { return callAPI('getMyFinance', [siswaId], 'getMyFinance'); },
-        correctTabungan: function (payload) { return callAPI('correctTabungan', [payload], 'koreksi tabungan'); },
-        correctPembayaranProgram: function (payload) { return callAPI('correctPembayaranProgram', [payload], 'koreksi pembayaran'); },
-        changePassword: function (payload) { return callAPI('changePassword', [payload], 'ubah kata sandi'); },
-        getMe: function () { return callAPI('getMe', [], 'profil sesi'); },
-        getSchoolSettings: function () { return callAPI('getSchoolSettings', [], 'pengaturan sekolah'); },
-        updateSchoolSettings: function (payload) { return callAPI('updateSchoolSettings', [payload], 'simpan pengaturan'); },
-        getBiodataList: function (params) { return callAPI('getBiodataList', params ? [params] : [], 'data siswa'); },
-        saveBiodata: function (payload) { return callAPI('saveBiodata', [payload], 'simpan biodata'); },
-        getAccounts: function (params) { return callAPI('getAccounts', params ? [params] : [], 'daftar akun'); },
-        saveAccount: function (payload) { return callAPI('saveAccount', [payload], 'simpan akun'); },
-        resetUserPassword: function (payload) { return callAPI('resetUserPassword', [payload], 'reset kata sandi'); },
-        unlockAccount: function (payload) { return callAPI('unlockAccount', [payload], 'buka kunci akun'); },
-        setAccountStatus: function (payload) { return callAPI('setAccountStatus', [payload], 'ubah status akun'); },
-        deleteAccountPermanent: function (payload) { return callAPI('deleteAccountPermanent', [payload], 'hapus akun permanen'); },
-        getClassesAndTerms: function () { return callAPI('getClassesAndTerms', [], 'kelas & tahun ajaran'); },
-        saveClassOrTerm: function (payload) { return callAPI('saveClassOrTerm', [payload], 'simpan kelas/TA'); },
-        manageProgram: function (payload) { return callAPI('manageProgram', [payload], 'kelola program sekolah'); },
-        getAttendance: function (params) { return callAPI('getAttendance', params ? [params] : [], 'absensi'); },
-        saveAttendance: function (payload) { return callAPI('saveAttendance', [payload], 'simpan absensi'); },
-        submitLeaveRequest: function (payload) { return callAPI('submitLeaveRequest', [payload], 'ajukan sakit/izin'); },
-        verifyLeaveRequest: function (payload) { return callAPI('verifyLeaveRequest', [payload], 'verifikasi surat izin'); },
-        cancelLeaveRequest: function (payload) { return callAPI('cancelLeaveRequest', [payload], 'batalkan pengajuan izin'); },
-        getLeaveAttachment: function (id) { return callAPI('getLeaveAttachment', [id], 'unduh lampiran izin'); },
-        getMessages: function (params) { return callAPI('getMessages', params ? [params] : [], 'pesan & pengumuman'); },
-        sendMessage: function (payload) { return callAPI('sendMessage', [payload], 'kirim pesan'); },
-        markNotifRead: function (payload) { return callAPI('markNotifRead', [payload], 'tandai notifikasi dibaca'); },
-        getExamList: function (params) { return callAPI('getExamList', params ? [params] : [], 'daftar ujian'); },
-        saveExamPackage: function (payload) { return callAPI('saveExamPackage', [payload], 'simpan paket ujian'); },
-        saveQuestionsBatch: function (payload) { return callAPI('saveQuestionsBatch', [payload], 'simpan soal'); },
-        examAction: function (payload) { return callAPI('examAction', [payload], 'aksi ujian'); },
-        generateModuleAI: function (payload) { return callAPI('generateModuleAI', [payload], 'asisten modul ajar'); },
-        listModulesAI: function () { return callAPI('listModulesAI', [], 'arsip modul ajar'); }
-      };
+var API = {
+  health: function () { return callAPI('health', [], 'cek koneksi'); },
+  login: function (id, pw) { return callAPI('login', [id, pw], 'login'); },
+  logout: function () { return callAPI('logout', [], 'logout'); },
+  me: function () { return callAPI('me', [], 'profil sesi'); },
+  forceChangePassword: function (newPw) {
+    return callAPI('forceChangePassword', [newPw], 'wajib ganti sandi');
+  },
+  changePassword: function (oldPw, newPw) {
+    return callAPI('changePassword', [oldPw, newPw], 'ubah kata sandi');
+  },
+  resetPassword: function (targetUserId) {
+    return callAPI('resetPassword', [targetUserId], 'reset kata sandi');
+  },
+  unlockAccount: function (targetUserId) {
+    return callAPI('unlockAccount', [targetUserId], 'buka kunci akun');
+  },
+
+  // Biodata (12 field)
+  getBiodataList: function (filters) { return callAPI('getBiodataList', [filters || {}], 'data siswa'); },
+  getBiodata: function (siswaId) { return callAPI('getBiodata', [siswaId], 'detail biodata'); },
+  updateBiodata: function (siswaId, fields, taId) {
+    return callAPI('updateBiodata', [siswaId, fields, taId || ''], 'simpan biodata');
+  },
+
+  // Akun (Admin)
+  listAccounts: function (filters) { return callAPI('listAccounts', [filters || {}], 'daftar akun'); },
+  createAccount: function (data) { return callAPI('createAccount', [data || {}], 'buat akun'); },
+  importAccounts: function (rows) { return callAPI('importAccounts', [rows || []], 'impor akun'); },
+  updateAccount: function (data) { return callAPI('updateAccount', [data || {}], 'ubah akun'); },
+  deactivateAccount: function (targetUserId, alasan) {
+    return callAPI('deactivateAccount', [targetUserId, alasan || ''], 'nonaktifkan akun');
+  },
+  reactivateAccount: function (targetUserId) {
+    return callAPI('reactivateAccount', [targetUserId], 'aktifkan akun');
+  },
+  deleteAccountPermanent: function (targetUserId, confirmText) {
+    return callAPI('deleteAccountPermanent', [targetUserId, confirmText], 'hapus akun permanen');
+  },
+
+  // Kelas, TA, Mapel, Pengajar
+  getMasterOverview: function (taId) { return callAPI('getMasterOverview', [taId || ''], 'kelas & tahun ajaran'); },
+  saveTahunAjaran: function (data) { return callAPI('saveTahunAjaran', [data || {}], 'simpan TA'); },
+  switchTahunAjaran: function (mode, extra) { return callAPI('switchTahunAjaran', [mode, extra || {}], 'ganti TA/semester'); },
+  promoteStudents: function (data) { return callAPI('promoteStudents', [data || {}], 'naik kelas'); },
+  saveKelas: function (data) { return callAPI('saveKelas', [data || {}], 'simpan kelas'); },
+  assignWaliKelas: function (kelasId, waliId) { return callAPI('assignWaliKelas', [kelasId, waliId || ''], 'tetapkan wali kelas'); },
+  setClassEnrollment: function (siswaId, kelasId, mode, noAbsen, taId) {
+    return callAPI('setClassEnrollment', [siswaId, kelasId || '', mode || 'ENROLL', noAbsen || 0, taId || ''], 'atur rombel');
+  },
+  saveMapel: function (data) { return callAPI('saveMapel', [data || {}], 'simpan mapel'); },
+  savePengajarKelas: function (data) { return callAPI('savePengajarKelas', [data || {}], 'simpan pengajar'); },
+
+  // Pengaturan & Program
+  getSettings: function () { return callAPI('getSettings', [], 'pengaturan sekolah'); },
+  updateSettings: function (settings) { return callAPI('updateSettings', [settings || {}], 'simpan pengaturan'); },
+  listPrograms: function (taId) { return callAPI('listPrograms', [taId || ''], 'daftar program'); },
+  saveProgram: function (data) { return callAPI('saveProgram', [data || {}], 'simpan program'); },
+  deleteProgram: function (id) { return callAPI('deleteProgram', [id], 'hapus program'); },
+
+  // Keuangan Dua Laci
+  getTabunganDashboard: function (filters) { return callAPI('getTabunganDashboard', [filters || {}], 'dasbor tabungan'); },
+  getTabunganLedger: function (siswaId, includeCorrected) {
+    return callAPI('getTabunganLedger', [siswaId, includeCorrected !== false], 'buku tabungan');
+  },
+  recordTabungan: function (payload) { return callAPI('recordTabungan', [payload], 'catat tabungan'); },
+  correctTabungan: function (payload) { return callAPI('correctTabungan', [payload], 'koreksi tabungan'); },
+  getProgramDashboard: function (filters) { return callAPI('getProgramDashboard', [filters || {}], 'dasbor program'); },
+  getPembayaranLedger: function (siswaId, programId, includeCorrected) {
+    return callAPI('getPembayaranLedger', [siswaId, programId, includeCorrected !== false], 'riwayat bayar program');
+  },
+  recordPembayaranProgram: function (payload) { return callAPI('recordPembayaranProgram', [payload], 'catat pembayaran'); },
+  correctPembayaranProgram: function (payload) { return callAPI('correctPembayaranProgram', [payload], 'koreksi pembayaran'); },
+  getSetoranManualList: function (filters) { return callAPI('getSetoranManualList', [filters || {}], 'setoran internal'); },
+  recordSetoranManual: function (payload) { return callAPI('recordSetoranManual', [payload], 'catat setoran internal'); },
+  correctSetoranManual: function (payload) { return callAPI('correctSetoranManual', [payload], 'koreksi setoran internal'); },
+  getMyFinance: function (siswaId) { return callAPI('getMyFinance', [siswaId || ''], 'keuangan saya'); },
+  getFinanceExportData: function (data) { return callAPI('getFinanceExportData', [data || {}], 'ekspor keuangan'); }
+};
 
       /* ================= THEME ================= */
       function applyTheme(theme) {
@@ -971,7 +1007,7 @@
       var state = {
         auth: null,
         sekolah: {
-          nama: APP_CONFIG.NAMA_SEKOLAH || 'Portal LMS Sekolah',
+          nama: APP_CONFIG.NAMA_SEKOLAH || APP_CONFIG.APP_NAME || 'Portal LMS Sekolah',
           alamat: APP_CONFIG.ALAMAT_SEKOLAH || ''
         },
         tahunAjaran: { id: '', nama: '', semester: '', is_arsip: false },
@@ -1019,7 +1055,9 @@
         if (Array.isArray(u.kelas_wali) && u.kelas_wali.length > 0) return true;
         return !!u.wali_kelas_id || !!u.is_wali;
       }
-      function isArchiveMode() { return !!(state.tahunAjaran && state.tahunAjaran.is_arsip); }
+      function isArchiveMode() {
+        return !!(state.tahunAjaran && (state.tahunAjaran.is_archive_mode || state.tahunAjaran.is_arsip || state.tahunAjaran.status === 'ARSIP'));
+      }
       function getUserDisplayName() {
         var u = state.auth && state.auth.user;
         return (u && (u.nama_lengkap || u.nama || u.email || u.username)) || 'Pengguna';
@@ -1785,7 +1823,14 @@
         render({ instant: true });
         var results = await Promise.all([API.getTabunganDashboard(), API.getProgramDashboard()]);
         state.tbLoading = false; state.prgLoading = false;
-        if (results[0] && results[0].ok !== false) state.tbData = results[0];
+        if (results[0] && results[0].ok !== false) {
+  state.tbData = results[0];
+        if (results[0].tahun_ajaran || typeof results[0].is_archive_mode === 'boolean') {
+          state.tahunAjaran = Object.assign({}, state.tahunAjaran, results[0].tahun_ajaran || {}, {
+            is_archive_mode: !!results[0].is_archive_mode
+          });
+        }
+      }
         if (results[1] && results[1].ok !== false) state.prgData = results[1];
         render({ instant: true });
       }
@@ -1877,7 +1922,8 @@
           state.authBusy = false;
           if (!res || res.ok === false) {
             state.loginError = (res && res.message) || 'Gagal masuk. Periksa kembali akun dan kata sandi.';
-            if (res && (res.retry_after_seconds || res.sisa_detik)) startLockCountdown(res.retry_after_seconds || res.sisa_detik);
+            var lockSec = res && (res.retry_after_sec || res.retry_after_seconds || res.sisa_detik);
+            if (lockSec) startLockCountdown(lockSec);
             render({ instant: true });
             return;
           }
@@ -1896,13 +1942,15 @@
           if (newPw.length < 8) { state.forceChangeErr = 'Kata sandi baru minimal 8 karakter.'; render({ instant: true }); return; }
           if (newPw !== confPw) { state.forceChangeErr = 'Konfirmasi kata sandi tidak cocok.'; render({ instant: true }); return; }
           state.forceChangeBusy = true; state.forceChangeErr = ''; render({ instant: true });
-          var rPw = await API.changePassword({ old_password: oldPw, new_password: newPw });
+          var rPw = await API.forceChangePassword(newPw);
           state.forceChangeBusy = false;
           if (!rPw || rPw.ok === false) {
             state.forceChangeErr = (rPw && rPw.message) || 'Gagal mengubah kata sandi.';
             render({ instant: true });
             return;
           }
+          if (rPw.token) state.auth.token = rPw.token;
+          if (rPw.expires_at) state.auth.expires_at = rPw.expires_at;
           state.auth.wajib_ganti_sandi = false;
           saveSessionMeta(Object.assign({}, loadSessionMeta() || {}, { wajib_ganti_sandi: false }));
           render();
@@ -1919,11 +1967,13 @@
             if (errBox) errBox.innerHTML = '<div class="alert-box is-error">' + IC.alert + '<div>Minimal 8 karakter dan konfirmasi harus sama.</div></div>';
             return;
           }
-          var rC = await API.changePassword({ old_password: oP, new_password: nP });
+          var rC = await API.changePassword(oP, nP);
           if (!rC || rC.ok === false) {
             if (errBox) errBox.innerHTML = '<div class="alert-box is-error">' + IC.alert + '<div>' + escapeHTML((rC && rC.message) || 'Gagal mengubah kata sandi.') + '</div></div>';
             return;
           }
+          if (rC.token) state.auth.token = rC.token;
+          if (rC.expires_at) state.auth.expires_at = rC.expires_at;
           closeModalAnimated(function () { showToast('Kata sandi berhasil diperbarui.'); });
         }
         else if (window.LMS_MODULES._handleSubmit) {
