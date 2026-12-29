@@ -227,6 +227,8 @@ window.LMS_API = (function () {
     markMessageRead: function (id) { return call('markMessageRead', { pesan_id: id }); },
     getNotifications: function () { return call('getNotifications', {}, { noCache: true }); },
     listModulAjar: function () { return call('listModulAjar', {}); },
-    generateModuleAI: function (d) { return call('generateModuleAI', d || {}); }
+    generateModuleAI: function (d) { return call('generateModuleAI', d || {}); },
+    saveTeacherGeminiKey: function (apiKey) { return call('saveTeacherGeminiKey', { api_key: apiKey }, { noCache: true }); },
+    deleteTeacherGeminiKey: function () { return call('deleteTeacherGeminiKey', {}, { noCache: true }); }
   };
 })();
