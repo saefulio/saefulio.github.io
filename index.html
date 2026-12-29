@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1d5ef0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://drive.google.com https://lh3.googleusercontent.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com;" />
   <title>Portal LMS Sekolah</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231d5ef0'/%3E%3Cpath d='M32 16 12 26l20 10 20-10-20-10Z' fill='none' stroke='%23ffffff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M20 30v10c0 4 5.4 7 12 7s12-3 12-7V30' fill='none' stroke='%23ffffff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -95,7 +95,7 @@
       -webkit-font-smoothing: antialiased;
       min-height: 100vh;
       min-height: 100dvh;
-      overflow-x: hidden;
+      overflow-x: clip;
       transition: background 0.28s var(--ease), color 0.28s var(--ease);
     }
     button, input, select, textarea { font-family: inherit; color: inherit; }
@@ -166,13 +166,16 @@
 
     /* ========== LOGIN & AUTH SCREENS ========== */
     .login-wrap {
-      min-height: 100vh; min-height: 100dvh;
+      height: 100vh; height: 100dvh; min-height: 100dvh;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      padding: 28px 16px; position: relative; overflow: hidden;
+      padding: clamp(10px, 2.4vh, 22px) 16px; position: relative; overflow: hidden;
       background:
         radial-gradient(640px 420px at 12% 10%, rgba(29, 94, 240, 0.14), transparent 60%),
         radial-gradient(580px 420px at 88% 90%, rgba(5, 150, 105, 0.14), transparent 60%),
         var(--bg);
+    }
+    @media (max-height: 540px) {
+      .login-wrap { height: auto; overflow-y: auto; }
     }
     .orb { position: absolute; border-radius: 50%; filter: blur(68px); opacity: 0.42; pointer-events: none; z-index: 0; }
     .orb-1 { width: 320px; height: 320px; background: #3b82f6; top: -110px; left: -90px; animation: floatOrbA 11s ease-in-out infinite; }
@@ -182,56 +185,26 @@
     @keyframes floatOrbB { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(-32px, -24px, 0) scale(1.1); } }
     @keyframes floatOrbC { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(-24px, 30px, 0); } }
 
-    .login-theme-btn { position: fixed; top: 16px; right: 16px; z-index: 20; }
+    .login-theme-btn { position: fixed; top: 14px; right: 14px; z-index: 20; }
     .login-card {
-      position: relative; z-index: 2; width: 100%; max-width: 404px;
+      position: relative; z-index: 2; width: 100%; max-width: 400px;
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 24px; overflow: hidden; box-shadow: var(--shadow-lg);
       animation: modalPop 0.44s var(--ease) both;
     }
     .login-head {
       background: linear-gradient(135deg, var(--indigo-a) 0%, var(--primary) 55%, var(--indigo-b) 100%);
-      padding: 28px 24px 24px; text-align: center; color: #fff;
+      padding: clamp(16px, 3vh, 24px) 22px clamp(14px, 2.4vh, 20px); text-align: center; color: #fff;
     }
     .login-logo {
-      width: 56px; height: 56px; border-radius: 17px; margin: 0 auto 14px;
+      width: clamp(44px, 6.2vh, 54px); height: clamp(44px, 6.2vh, 54px); border-radius: 16px; margin: 0 auto 10px;
       background: rgba(255, 255, 255, 0.16); border: 1px solid rgba(255, 255, 255, 0.28);
-      display: grid; place-items: center; backdrop-filter: blur(8px);
+      display: grid; place-items: center; backdrop-filter: blur(8px); overflow: hidden;
     }
-    .login-head h1 { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
-    .login-head p { font-size: 12.5px; opacity: 0.9; margin-top: 4px; }
-    .login-body { padding: 22px 24px 24px; }
-    .login-foot { position: relative; z-index: 2; text-align: center; font-size: 11.5px; color: var(--text-muted); margin-top: 16px; }
-
-    .field { margin-bottom: 13px; }
-    .label {
-      display: flex; align-items: center; justify-content: space-between;
-      font-size: 12px; font-weight: 700; color: var(--text-sec); margin-bottom: 6px;
-    }
-    .input, select.input, textarea.input {
-      width: 100%; padding: 11px 13px; border-radius: 12px;
-      border: 1px solid var(--border-strong); background: var(--surface-elev);
-      font-size: 13.5px; color: var(--text); outline: none;
-      transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
-    }
-    .input:focus, select.input:focus, textarea.input:focus {
-      border-color: var(--primary); background: var(--surface);
-      box-shadow: 0 0 0 3px rgba(29, 94, 240, 0.16);
-    }
-    .pw-wrap { position: relative; }
-    .pw-wrap .input { padding-right: 42px; }
-    .pw-eye {
-      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-      width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
-      color: var(--text-muted);
-    }
-    .pw-eye:hover { background: var(--surface-soft); color: var(--text); }
-    .pw-meter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 6px; }
-    .pw-meter i { display: block; height: 4px; border-radius: 999px; background: var(--border); transition: background 0.2s ease; }
-    .pw-meter.s1 i:nth-child(1) { background: var(--rose); }
-    .pw-meter.s2 i:nth-child(-n+2) { background: var(--amber); }
-    .pw-meter.s3 i:nth-child(-n+3) { background: var(--primary); }
-    .pw-meter.s4 i { background: var(--emerald); }
+    .login-head h1 { font-size: clamp(17px, 2.4vh, 20px); font-weight: 800; letter-spacing: -0.02em; }
+    .login-head p { font-size: 12px; opacity: 0.9; margin-top: 3px; }
+    .login-body { padding: clamp(16px, 2.5vh, 22px) 22px clamp(16px, 2.6vh, 22px); }
+    .login-foot { position: relative; z-index: 2; text-align: center; font-size: 11.5px; color: var(--text-muted); margin-top: clamp(8px, 1.8vh, 14px); }
 
     /* ========== BUTTONS & SPINNER ========== */
     .btn {
@@ -276,8 +249,8 @@
     .shell { display: flex; min-height: 100vh; min-height: 100dvh; }
     .sidebar {
       width: 248px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
-      display: flex; flex-direction: column; padding: 18px 14px;
-      position: sticky; top: 0; height: 100vh; height: 100dvh; z-index: 40;
+      display: flex; flex-direction: column; padding: 14px 12px;
+      position: fixed; left: 0; top: 0; bottom: 0; height: 100vh; height: 100dvh; z-index: 40;
       transition: transform 0.28s var(--ease), background 0.28s var(--ease), border-color 0.28s var(--ease);
     }
     .sidebar-scroll {
@@ -291,21 +264,17 @@
       padding: 4px 6px 16px; margin-bottom: 8px; border-bottom: 1px solid var(--border);
     }
     .sb-logo {
-      width: 40px; height: 40px; border-radius: 13px; flex-shrink: 0;
+      width: 40px; height: 40px; border-radius: 13px; flex-shrink: 0; overflow: hidden;
       background: linear-gradient(135deg, var(--primary), var(--indigo-b)); color: #fff;
       display: grid; place-items: center; box-shadow: 0 8px 18px -6px rgba(29, 94, 240, 0.45);
     }
-    .sb-brand h2 { font-size: 13.5px; font-weight: 800; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .sb-brand p { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
-
-    .nav-list { display: flex; flex-direction: column; gap: 3px; flex: 1; }
     .nav-group-label {
-      font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
-      color: var(--text-muted); padding: 10px 12px 4px;
+      font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+      color: var(--text-muted); padding: 8px 10px 3px;
     }
     .nav-btn {
       width: 100%; display: flex; align-items: center; gap: 10px;
-      padding: 9.5px 12px; border-radius: 12px; font-size: 13px; font-weight: 600;
+      padding: 8px 11px; border-radius: 11px; font-size: 12.5px; font-weight: 600;
       color: var(--text-sec); text-align: left;
       transition: background 0.16s ease, color 0.16s ease, transform 0.18s var(--ease-spring);
     }
@@ -328,7 +297,7 @@
     }
     .sb-backdrop.open { display: block; }
 
-    .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .main-col { flex: 1; min-width: 0; margin-left: 248px; width: calc(100% - 248px); display: flex; flex-direction: column; min-height: 100dvh; }
     .topbar {
       position: sticky; top: 0; z-index: 30;
       background: var(--glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
@@ -353,8 +322,9 @@
     }
 
     @media (max-width: 900px) {
-      .sidebar { position: fixed; left: 0; top: 0; transform: translateX(-100%); box-shadow: var(--shadow-lg); }
+      .sidebar { transform: translateX(-100%); box-shadow: var(--shadow-lg); }
       .sidebar.open { transform: translateX(0); }
+      .main-col { margin-left: 0; width: 100%; }
       .hamburger { display: inline-grid; }
       .topbar, .topbar.is-scrolled { padding: 10px 14px; }
       .content { padding: 16px 14px 28px; }
@@ -1317,6 +1287,8 @@ window.Motion = (function () {
         auth: null,
         sekolah: {
           nama: loadUIState().schoolName || APP_CONFIG.NAMA_SEKOLAH || APP_CONFIG.APP_NAME || 'Portal LMS Sekolah',
+          subjudul: loadUIState().schoolSub || 'Sistem Pembelajaran & Keuangan Terpadu',
+          logo: loadUIState().schoolLogo || '',
           alamat: APP_CONFIG.ALAMAT_SEKOLAH || ''
         },
         tahunAjaran: { id: '', nama: '', semester: '', is_arsip: false },
@@ -1733,7 +1705,11 @@ window.Motion = (function () {
           wajib_ganti_sandi: state.auth.wajib_ganti_sandi,
           expires_at: state.auth.expires_at
         });
-       saveUIState({ schoolName: state.sekolah.nama });
+       saveUIState({
+          schoolName: state.sekolah.nama,
+          schoolSub: state.sekolah.subjudul || 'Sistem Pembelajaran & Keuangan Terpadu',
+          schoolLogo: state.sekolah.logo || ''
+        });
        if (res.notifications && res.notifications.ok) {
         state.badgePesan = Number(res.notifications.badge_pesan || 0);
         state.badgeSuratMasuk = Number(res.notifications.badge_surat_masuk || 0);
@@ -1763,6 +1739,19 @@ window.Motion = (function () {
       function themeIcon() {
         return '<span class="theme-ico-wrap">' + (getTheme() === 'dark' ? IC.sun : IC.moon) + '</span>';
       }
+      function resolveLogoUrl(raw) {
+        var s = String(raw || '').trim();
+        if (!s) return '';
+        if (/^data:image\//i.test(s)) return s;
+        var dUrl = driveDirectUrl(s);
+        if (dUrl) return dUrl;
+        return /^https?:\/\//i.test(s) ? s : '';
+      }
+      function renderBrandLogo(fallbackSvg) {
+        var src = resolveLogoUrl(state.sekolah && state.sekolah.logo);
+        if (!src) return fallbackSvg;
+        return '<img src="' + escapeHTML(src) + '" alt="Logo" style="width:100%;height:100%;object-fit:contain;padding:4px;border-radius:inherit;" />';
+      }
 
       /* ================= VIEW 1: LOGIN ================= */
       function renderLogin() {
@@ -1784,9 +1773,9 @@ window.Motion = (function () {
             '<button type="button" class="icon-btn ripple-host ripple-dark login-theme-btn" data-action="toggle-theme" title="Ganti Mode Terang / Gelap">' + themeIcon() + '</button>' +
             '<div class="login-card">' +
               '<div class="login-head">' +
-                '<div class="login-logo">' + IC.cap + '</div>' +
+                '<div class="login-logo">' + renderBrandLogo(IC.cap) + '</div>' +
                 '<h1>' + escapeHTML(state.sekolah.nama || 'Portal LMS Sekolah') + '</h1>' +
-                '<p>Sistem Pembelajaran &amp; Keuangan Terpadu</p>' +
+                '<p>' + escapeHTML(state.sekolah.subjudul || 'Sistem Pembelajaran & Keuangan Terpadu') + '</p>' +
               '</div>' +
               '<form class="login-body" id="loginForm">' +
                 errHtml +
@@ -1806,7 +1795,7 @@ window.Motion = (function () {
                 '</button>' +
               '</form>' +
             '</div>' +
-            '<div class="login-foot">Koneksi terautentikasi &bull; Dilindungi pembatasan percobaan masuk</div>' +
+            '<div class="login-foot">Koneksi terautentikasi &bull; Terlindungi</div>' +
           '</div>';
       }
 
@@ -2032,7 +2021,7 @@ window.Motion = (function () {
           '<div class="shell">' +
             '<div class="sb-backdrop ' + (state.sbOpen ? 'open' : '') + '" data-action="sb-close"></div>' +
             '<aside class="sidebar sidebar-scroll scroll-smooth-area ' + (state.sbOpen ? 'open' : '') + '">' +
-              '<div class="sb-brand"><div class="sb-logo">' + IC.cap + '</div><div style="min-width:0;"><h2>' + escapeHTML(state.sekolah.nama) + '</h2><p>' + escapeHTML(getRoleLabel()) + '</p></div></div>' +
+              '<div class="sb-brand"><div class="sb-logo">' + renderBrandLogo(IC.cap) + '</div><div style="min-width:0;"><h2>' + escapeHTML(state.sekolah.nama) + '</h2><p>' + escapeHTML(getRoleLabel()) + '</p></div></div>' +
               '<nav class="nav-list">' + sbHtml + '</nav>' +
               '<div class="sb-foot">' +
                 '<button type="button" class="btn btn-outline btn-sm btn-block ripple-host ripple-dark" data-action="open-change-pw">' + IC.key + ' Ubah Kata Sandi</button>' +
@@ -2460,16 +2449,20 @@ window.Motion = (function () {
      var raw = getRawAPI();
      var savedTok = (raw && typeof raw.getToken === 'function') ? raw.getToken() : '';
      if (!savedTok) {
-       API.health().then(function (h) {
-         if (h && h.ok && h.nama_sekolah && h.nama_sekolah !== state.sekolah.nama) {
-           state.sekolah.nama = h.nama_sekolah;
-           saveUIState({ schoolName: h.nama_sekolah });
-           document.title = h.nama_sekolah;
-           if (!state.auth) render({ instant: true });
-         }
-       });
-       return;
-     }
+            API.health().then(function (h) {
+              if (!h || !h.ok) return;
+              var changed = false;
+              if (h.nama_sekolah && h.nama_sekolah !== state.sekolah.nama) { state.sekolah.nama = h.nama_sekolah; changed = true; }
+              if (h.subjudul_sekolah && h.subjudul_sekolah !== state.sekolah.subjudul) { state.sekolah.subjudul = h.subjudul_sekolah; changed = true; }
+              if (h.logo_sekolah !== undefined && h.logo_sekolah !== state.sekolah.logo) { state.sekolah.logo = h.logo_sekolah; changed = true; }
+              if (changed) {
+                saveUIState({ schoolName: state.sekolah.nama, schoolSub: state.sekolah.subjudul, schoolLogo: state.sekolah.logo });
+                document.title = state.sekolah.nama;
+                if (!state.auth) render({ instant: true });
+              }
+            });
+            return;
+          }
      var meta = loadSessionMeta();
      if (meta && meta.user) {
        state.auth = {
