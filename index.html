@@ -2236,6 +2236,17 @@ window.Motion = (function () {
         }
       }
 
+      async function loadNotifBadges() {
+        if (!state.auth || state.auth.wajib_ganti_sandi) return;
+        var n = await API.getNotifications();
+        if (n && n.ok) {
+          state.badgePesan = Number(n.badge_pesan || 0);
+          state.badgeSuratMasuk = Number(n.badge_surat_masuk || 0);
+          state.badgeNotif = Number(n.badge_notif || 0);
+          render({ instant: true });
+        }
+      }
+
       /* ================= EVENT DELEGATION ================= */
       document.addEventListener('click', function (evt) {
         var rHost = evt.target && evt.target.closest ? evt.target.closest('.ripple-host') : null;
@@ -2283,7 +2294,7 @@ window.Motion = (function () {
           var mod = window.LMS_MODULES[state.nav];
           if (mod && typeof mod.onEnter === 'function') mod.onEnter(state, API);
         }
-        else if (act === 'refresh-home') loadStaffHomeSummary();
+        else if (act === 'refresh-home') { loadStaffHomeSummary(); loadNotifBadges(); }
         else if (act === 'switch-anak') {
           state.selectedAnakId = el.getAttribute('data-sid') || '';
           state.myFinData = null;
@@ -2347,7 +2358,8 @@ window.Motion = (function () {
           window.scrollTo(0, 0);
           showToast('Selamat datang, ' + getUserDisplayName() + '.');
           Motion.celebrate();
-          if (!state.auth.wajib_ganti_sandi) loadStaffHomeSummary();
+          if (!state.auth.wajib_ganti_sandi) { loadStaffHomeSummary(); loadNotifBadges(); }
+        }
           API.getNotifications().then(function (n) {
          if (n && n.ok) {
           state.badgePesan = Number(n.badge_pesan || 0);
@@ -2379,6 +2391,7 @@ window.Motion = (function () {
         render();
         showToast('Kata sandi berhasil diperbarui.');
         loadStaffHomeSummary();
+        loadNotifBadges();
       }
         else if (form.id === 'changePwForm') {
         evt.preventDefault();
@@ -2449,13 +2462,7 @@ window.Motion = (function () {
             meRes.token = savedTok;
             hydrateFromLoginPayload(meRes);
             render({ instant: true });
-            if (!state.auth.wajib_ganti_sandi) loadStaffHomeSummary();
-            API.getNotifications().then(function (n) {
-          if (n && n.ok) {
-            state.badgePesan = Number(n.badge_pesan || 0);
-            state.badgeSuratMasuk = Number(n.badge_surat_masuk || 0);
-            state.badgeNotif = Number(n.badge_notif || 0);
-            render({ instant: true });
+            if (!state.auth.wajib_ganti_sandi) { loadStaffHomeSummary(); loadNotifBadges(); }
           } else if (meta && meta.user) {
             // Jika validasi profil gagal sementara, jangan biarkan dashboard cache
             // berhenti di placeholder. Endpoint ringkasan tetap memvalidasi token
@@ -2467,6 +2474,7 @@ window.Motion = (function () {
               handleSessionExpired('Sesi telah berakhir. Silakan masuk kembali.');
             } else if (!state.auth.wajib_ganti_sandi) {
               loadStaffHomeSummary();
+              loadNotifBadges();
             }
           }
         })();
