@@ -529,7 +529,6 @@
     } else if (e.target && e.target.id === 'baAkunRoleSel') {
       var box = document.getElementById('baAnakBox');
       if (box) box.classList.toggle('hidden', e.target.value !== 'ORANG_TUA');
-    }
     } else if (e.target && e.target.id === 'baLogoFile') {
       var file = e.target.files && e.target.files[0];
       if (!file) return;
