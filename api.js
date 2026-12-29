@@ -1,6 +1,5 @@
 /**
- * api.js — Klien API Adaptif (GAS <-> REST) + Retry Jitter + Micro-Cache Baca
- * Memudahkan migrasi dari Google Apps Script ke server mandiri tanpa ubah UI.
+ * api.js — Klien API Adaptif (GAS <-> REST) + Retry Jitter + Micro-Cache Baca (v8.2)
  */
 window.LMS_API = (function () {
   'use strict';
@@ -12,7 +11,9 @@ window.LMS_API = (function () {
   var CACHEABLE_READS = {
     me: true, getSettings: true, getMasterOverview: true,
     listPrograms: true, getTabunganDashboard: true, getProgramDashboard: true,
-    getBiodataList: true, getMyFinance: true, getExamList: true
+    getBiodataList: true, getMyFinance: true, getExamList: true,
+    getAttendance: true, getAcademicOverview: true, getMyGrades: true,
+    getMessages: true, getNotifications: true, listModulAjar: true
   };
   var HYBRID_REST_ACTIONS = {
     login: true, logout: true, me: true,
@@ -110,7 +111,6 @@ window.LMS_API = (function () {
     if (isRead && _readCache[reqKey] && (Date.now() - _readCache[reqKey].t < ttl)) {
       return Promise.resolve(_readCache[reqKey].data);
     }
-    // Deduplikasi permintaan identik yang sedang berjalan
     if (isRead && _inFlight[reqKey]) return _inFlight[reqKey];
 
     var maxRetries = Math.min(3, Number(cfg.MAX_RETRIES) || 2);
@@ -126,7 +126,7 @@ window.LMS_API = (function () {
         }
         if (res && res.ok !== false) {
           if (isRead) _readCache[reqKey] = { t: Date.now(), data: res };
-          else clearReadCache(); // setiap mutasi membersihkan cache baca
+          else clearReadCache();
         }
         return res;
       });
@@ -195,16 +195,38 @@ window.LMS_API = (function () {
     correctSetoranManual: function (d) { return call('correctSetoranManual', d || {}); },
     getMyFinance: function (sId) { return call('getMyFinance', { siswa_id: sId || '' }); },
     getFinanceExportData: function (d) { return call('getFinanceExportData', d || {}, { noCache: true }); },
+
     // UjianAntiCurang
     getExamList: function () { return call('getExamList', {}); },
     saveExam: function (d) { return call('saveExam', d || {}); },
+    getExamQuestions: function (ujianId) { return call('getExamQuestions', { ujian_id: ujianId }, { noCache: true }); },
     saveExamQuestions: function (d) { return call('saveExamQuestions', d || {}); },
+    deleteExamQuestion: function (soalId) { return call('deleteExamQuestion', { soal_id: soalId }); },
     createExamSchedule: function (d) { return call('createExamSchedule', d || {}); },
     startExamSession: function (d) { return call('startExamSession', d || {}, { noCache: true }); },
     saveExamAnswer: function (d) { return call('saveExamAnswer', d || {}, { noCache: true }); },
     reportExamViolation: function (d) { return call('reportExamViolation', d || {}, { noCache: true }); },
     submitExamSession: function (d) { return call('submitExamSession', d || {}, { noCache: true }); },
-    unlockExamSession: function (id) { return call('unlockExamSession', { sesi_id: id }, { noCache: true }); },
-    getExamMonitor: function (jId) { return call('getExamMonitor', { jadwal_id: jId || '' }, { noCache: true }); }
+    unlockExamSession: function (id, kode) { return call('unlockExamSession', { sesi_id: id, kode_unlock_guru: kode || '' }, { noCache: true }); },
+    getExamMonitor: function (jId) { return call('getExamMonitor', { jadwal_id: jId || '' }, { noCache: true }); },
+    gradeExamEssay: function (sesiId, nilaiEsai) { return call('gradeExamEssay', { sesi_id: sesiId, nilai_esai: nilaiEsai }); },
+
+    // Akademik, Absensi, Izin, Pesan & Modul AI
+    getAttendance: function (f) { return call('getAttendance', f || {}); },
+    saveAttendance: function (d) { return call('saveAttendance', d || {}); },
+    submitIzin: function (d) { return call('submitIzin', d || {}); },
+    verifyIzin: function (d) { return call('verifyIzin', d || {}); },
+    getAcademicOverview: function (f) { return call('getAcademicOverview', f || {}); },
+    saveMateri: function (d) { return call('saveMateri', d || {}); },
+    saveTugas: function (d) { return call('saveTugas', d || {}); },
+    submitTugas: function (d) { return call('submitTugas', d || {}); },
+    gradeTugas: function (d) { return call('gradeTugas', d || {}); },
+    getMyGrades: function (sId) { return call('getMyGrades', { siswa_id: sId || '' }); },
+    getMessages: function (f) { return call('getMessages', f || {}); },
+    sendMessage: function (d) { return call('sendMessage', d || {}); },
+    markMessageRead: function (id) { return call('markMessageRead', { pesan_id: id }); },
+    getNotifications: function () { return call('getNotifications', {}, { noCache: true }); },
+    listModulAjar: function () { return call('listModulAjar', {}); },
+    generateModuleAI: function (d) { return call('generateModuleAI', d || {}); }
   };
 })();
