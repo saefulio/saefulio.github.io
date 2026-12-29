@@ -105,9 +105,18 @@
   function loadAccounts(state, API) {
     if (ms.akun.loading) return;
     ms.akun.loading = true; ms.akun.error = '';
-    Promise.all([API.listAccounts({ search: ms.akun.search, peran: ms.akun.peran, status_akun: ms.akun.status }), API.listAccounts({ peran: 'SISWA', status_akun: 'AKTIF' })]).then(function (arr) {
+    var needExtraSiswa = (!ms.akun.siswaAll.length && (ms.akun.peran || ms.akun.status || ms.akun.search));
+    var reqs = [API.listAccounts({ search: ms.akun.search, peran: ms.akun.peran, status_akun: ms.akun.status })];
+    if (needExtraSiswa) reqs.push(API.listAccounts({ peran: 'SISWA', status_akun: 'AKTIF' }));
+    Promise.all(reqs).then(function (arr) {
       ms.akun.loading = false;
-      if (arr[0] && arr[0].ok) { ms.akun.items = arr[0].items || []; ms.akun.loaded = true; } else ms.akun.error = (arr[0] && arr[0].message) || 'Gagal memuat akun.';
+      if (arr[0] && arr[0].ok) {
+        ms.akun.items = arr[0].items || [];
+        ms.akun.loaded = true;
+        if (!ms.akun.peran && !ms.akun.status && !ms.akun.search) {
+          ms.akun.siswaAll = ms.akun.items.filter(function (u) { return u.peran === 'SISWA' && u.status_akun === 'AKTIF'; });
+        }
+      } else ms.akun.error = (arr[0] && arr[0].message) || 'Gagal memuat akun.';
       if (arr[1] && arr[1].ok) ms.akun.siswaAll = arr[1].items || [];
       rerender(true);
     });
@@ -116,12 +125,15 @@
     if (ms.master.loading) return;
     ms.master.loading = true; ms.master.error = '';
     var tTa = taId !== undefined ? taId : ms.master.selectedTaId;
-    Promise.all([API.getMasterOverview(tTa || ''), API.listAccounts({ peran: 'GURU', status_akun: 'AKTIF' }), API.listAccounts({ peran: 'SISWA', status_akun: 'AKTIF' })]).then(function (arr) {
+    API.getMasterOverview(tTa || '').then(function (ov) {
       ms.master.loading = false;
-      if (arr[0] && arr[0].ok) { ms.master.data = arr[0]; ms.master.selectedTaId = arr[0].selected_ta_id || ''; ms.master.loaded = true; }
-      else ms.master.error = (arr[0] && arr[0].message) || 'Gagal memuat master.';
-      ms.master.guruList = (arr[1] && arr[1].ok) ? (arr[1].items || []) : [];
-      ms.master.siswaList = (arr[2] && arr[2].ok) ? (arr[2].items || []) : [];
+      if (ov && ov.ok) {
+        ms.master.data = ov;
+        ms.master.selectedTaId = ov.selected_ta_id || '';
+        ms.master.guruList = ov.guru_list || [];
+        ms.master.siswaList = ov.siswa_list || [];
+        ms.master.loaded = true;
+      } else ms.master.error = (ov && ov.message) || 'Gagal memuat master.';
       rerender(true);
     });
   }
@@ -571,7 +583,11 @@
         done(); toast(r && r.ok ? 'Pengaturan tersimpan.' : ((r && r.message) || 'Gagal.'));
         if (r && r.ok) {
           ms.settings.data = r.settings || sp;
-          if (sp.nama_sekolah) { state.sekolah.nama = sp.nama_sekolah; document.title = sp.nama_sekolah; }
+          if (sp.nama_sekolah) {
+            state.sekolah.nama = sp.nama_sekolah;
+            document.title = sp.nama_sekolah;
+            if (typeof core().saveUIState === 'function') core().saveUIState({ schoolName: sp.nama_sekolah });
+          }
           state.pengaturan.tampilkan_keuangan_siswa = sp.tampilkan_keuangan_siswa === 'YA';
           state.pengaturan.izinkan_ortu_edit_biodata = sp.izinkan_ortu_edit_biodata === 'YA';
           state.pengaturan.batas_edit_biodata_ortu = sp.batas_edit_biodata_ortu;
