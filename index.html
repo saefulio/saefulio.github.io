@@ -1298,7 +1298,9 @@ window.Motion = (function () {
         markMessageRead: function (id) { return callAPI('markMessageRead', [id], 'tandai baca'); },
         getNotifications: function () { return callAPI('getNotifications', [], 'notifikasi'); },
         listModulAjar: function () { return callAPI('listModulAjar', [], 'daftar modul ajar'); },
-        generateModuleAI: function (d) { return callAPI('generateModuleAI', [d || {}], 'buat modul ajar'); }
+        generateModuleAI: function (d) { return callAPI('generateModuleAI', [d || {}], 'buat modul ajar'); },
+        saveTeacherGeminiKey: function (k) { return callAPI('saveTeacherGeminiKey', [k], 'simpan kunci Gemini'); },
+        deleteTeacherGeminiKey: function () { return callAPI('deleteTeacherGeminiKey', [], 'hapus kunci Gemini'); }
       };
 
       /* ================= THEME ================= */
