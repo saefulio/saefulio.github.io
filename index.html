@@ -1276,7 +1276,25 @@ window.Motion = (function () {
         recordSetoranManual: function (payload) { return callAPI('recordSetoranManual', [payload], 'catat setoran internal'); },
         correctSetoranManual: function (payload) { return callAPI('correctSetoranManual', [payload], 'koreksi setoran internal'); },
         getMyFinance: function (siswaId) { return callAPI('getMyFinance', [siswaId || ''], 'keuangan saya'); },
-        getFinanceExportData: function (data) { return callAPI('getFinanceExportData', [data || {}], 'ekspor keuangan'); }
+        getFinanceExportData: function (data) { return callAPI('getFinanceExportData', [data || {}], 'ekspor keuangan'); },
+
+        // Akademik, Absensi, Izin, Pesan & Modul AI
+        getAttendance: function (f) { return callAPI('getAttendance', [f || {}], 'absensi'); },
+        saveAttendance: function (d) { return callAPI('saveAttendance', [d || {}], 'simpan absensi'); },
+        submitIzin: function (d) { return callAPI('submitIzin', [d || {}], 'ajukan izin'); },
+        verifyIzin: function (d) { return callAPI('verifyIzin', [d || {}], 'verifikasi izin'); },
+        getAcademicOverview: function (f) { return callAPI('getAcademicOverview', [f || {}], 'akademik'); },
+        saveMateri: function (d) { return callAPI('saveMateri', [d || {}], 'simpan materi'); },
+        saveTugas: function (d) { return callAPI('saveTugas', [d || {}], 'simpan tugas'); },
+        submitTugas: function (d) { return callAPI('submitTugas', [d || {}], 'kumpul tugas'); },
+        gradeTugas: function (d) { return callAPI('gradeTugas', [d || {}], 'nilai tugas'); },
+        getMyGrades: function (sId) { return callAPI('getMyGrades', [sId || ''], 'rekap nilai'); },
+        getMessages: function (f) { return callAPI('getMessages', [f || {}], 'pesan'); },
+        sendMessage: function (d) { return callAPI('sendMessage', [d || {}], 'kirim pesan'); },
+        markMessageRead: function (id) { return callAPI('markMessageRead', [id], 'tandai baca'); },
+        getNotifications: function () { return callAPI('getNotifications', [], 'notifikasi'); },
+        listModulAjar: function () { return callAPI('listModulAjar', [], 'daftar modul ajar'); },
+        generateModuleAI: function (d) { return callAPI('generateModuleAI', [d || {}], 'buat modul ajar'); }
       };
 
       /* ================= THEME ================= */
@@ -2364,8 +2382,9 @@ window.Motion = (function () {
           window.scrollTo(0, 0);
           showToast('Selamat datang, ' + getUserDisplayName() + '.');
           Motion.celebrate();
-          if (!state.auth.wajib_ganti_sandi) { loadStaffHomeSummary();
+          if (!state.auth.wajib_ganti_sandi) loadStaffHomeSummary();
         }
+        else if (form.id === 'forcePwForm') {
         else if (form.id === 'forcePwForm') {
         evt.preventDefault();
         var newPw = form.new_password.value || '';
