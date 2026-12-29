@@ -3,7 +3,7 @@
  * DILARANG menyimpan rahasia, SPREADSHEET_ID, atau API Key di file ini.
  */
 window.LMS_CONFIG = {
-  APP_NAME: 'SMP Negeri 1 Contoh',
+  APP_NAME: 'SMPN 1 NEGORO ANGIN',
   VERSION: 'v8.1',
 
   // Pilihan arsitektur backend: 'gas' | 'hybrid' | 'rest'
