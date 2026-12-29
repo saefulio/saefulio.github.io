@@ -1298,7 +1298,7 @@ window.Motion = (function () {
       var state = {
         auth: null,
         sekolah: {
-          nama: APP_CONFIG.NAMA_SEKOLAH || APP_CONFIG.APP_NAME || 'Portal LMS Sekolah',
+          nama: loadUIState().schoolName || APP_CONFIG.NAMA_SEKOLAH || APP_CONFIG.APP_NAME || 'Portal LMS Sekolah',
           alamat: APP_CONFIG.ALAMAT_SEKOLAH || ''
         },
         tahunAjaran: { id: '', nama: '', semester: '', is_arsip: false },
@@ -1715,6 +1715,12 @@ window.Motion = (function () {
           wajib_ganti_sandi: state.auth.wajib_ganti_sandi,
           expires_at: state.auth.expires_at
         });
+       saveUIState({ schoolName: state.sekolah.nama });
+       if (res.notifications && res.notifications.ok) {
+        state.badgePesan = Number(res.notifications.badge_pesan || 0);
+        state.badgeSuratMasuk = Number(res.notifications.badge_surat_masuk || 0);
+        state.badgeNotif = Number(res.notifications.badge_notif || 0);
+      }
         document.title = state.sekolah.nama || 'Portal LMS Sekolah';
       }
       function handleSessionExpired(msg) {
@@ -2358,7 +2364,7 @@ window.Motion = (function () {
           window.scrollTo(0, 0);
           showToast('Selamat datang, ' + getUserDisplayName() + '.');
           Motion.celebrate();
-          if (!state.auth.wajib_ganti_sandi) { loadStaffHomeSummary(); loadNotifBadges(); }
+          if (!state.auth.wajib_ganti_sandi) { loadStaffHomeSummary();
         }
         else if (form.id === 'forcePwForm') {
         evt.preventDefault();
@@ -2433,44 +2439,45 @@ window.Motion = (function () {
       try {
         render();
         (async function restoreSessionOnBoot() {
-          var raw = getRawAPI();
-          var savedTok = (raw && typeof raw.getToken === 'function') ? raw.getToken() : '';
-          if (!savedTok) return;
-          var meta = loadSessionMeta();
-          if (meta && meta.user) {
-            state.auth = {
-              token: savedTok,
-              expires_at: meta.expires_at || '',
-              wajib_ganti_sandi: !!meta.wajib_ganti_sandi,
-              user: meta.user
-            };
-            if (meta.sekolah) state.sekolah = Object.assign({}, state.sekolah, meta.sekolah);
-            if (meta.tahunAjaran) state.tahunAjaran = Object.assign({}, state.tahunAjaran, meta.tahunAjaran);
-            if (meta.pengaturan) state.pengaturan = Object.assign({}, state.pengaturan, meta.pengaturan);
-            if (Array.isArray(meta.anakList)) state.anakList = meta.anakList;
-            render({ instant: true });
-          }
-          var meRes = await API.me();
-          if (meRes && meRes.ok === true) {
-            meRes.token = savedTok;
-            hydrateFromLoginPayload(meRes);
-            render({ instant: true });
-            if (!state.auth.wajib_ganti_sandi) { loadStaffHomeSummary(); loadNotifBadges(); }
-          } else if (meta && meta.user) {
-            // Jika validasi profil gagal sementara, jangan biarkan dashboard cache
-            // berhenti di placeholder. Endpoint ringkasan tetap memvalidasi token
-            // dan hak aksesnya sendiri di backend.
-            var expired = meRes && (
-              meRes.code === 'SESSION_EXPIRED' || meRes.code === 'UNAUTHORIZED'
-            );
-            if (expired) {
-              handleSessionExpired('Sesi telah berakhir. Silakan masuk kembali.');
-            } else if (!state.auth.wajib_ganti_sandi) {
-              loadStaffHomeSummary();
-              loadNotifBadges();
-            }
-          }
-        })();
+     var raw = getRawAPI();
+     var savedTok = (raw && typeof raw.getToken === 'function') ? raw.getToken() : '';
+     if (!savedTok) {
+       API.health().then(function (h) {
+         if (h && h.ok && h.nama_sekolah && h.nama_sekolah !== state.sekolah.nama) {
+           state.sekolah.nama = h.nama_sekolah;
+           saveUIState({ schoolName: h.nama_sekolah });
+           document.title = h.nama_sekolah;
+           if (!state.auth) render({ instant: true });
+         }
+       });
+       return;
+     }
+     var meta = loadSessionMeta();
+     if (meta && meta.user) {
+       state.auth = {
+         token: savedTok,
+         expires_at: meta.expires_at || '',
+         wajib_ganti_sandi: !!meta.wajib_ganti_sandi,
+         user: meta.user
+       };
+       if (meta.sekolah) state.sekolah = Object.assign({}, state.sekolah, meta.sekolah);
+       if (meta.tahunAjaran) state.tahunAjaran = Object.assign({}, state.tahunAjaran, meta.tahunAjaran);
+       if (meta.pengaturan) state.pengaturan = Object.assign({}, state.pengaturan, meta.pengaturan);
+       if (Array.isArray(meta.anakList)) state.anakList = meta.anakList;
+       render({ instant: true });
+       if (!state.auth.wajib_ganti_sandi) loadStaffHomeSummary();
+     }
+     var meRes = await API.me();
+     if (meRes && meRes.ok === true) {
+       meRes.token = savedTok;
+       hydrateFromLoginPayload(meRes);
+       render({ instant: true });
+       if (!state.auth.wajib_ganti_sandi && !meta) loadStaffHomeSummary();
+     } else if (meta && meta.user) {
+       var expired = meRes && (meRes.code === 'SESSION_EXPIRED' || meRes.code === 'UNAUTHORIZED');
+       if (expired) handleSessionExpired('Sesi telah berakhir. Silakan masuk kembali.');
+     }
+   })();
       } catch (err) {
         var rootEl = document.getElementById('app');
         if (rootEl) {
