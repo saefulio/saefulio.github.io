@@ -2360,13 +2360,6 @@ window.Motion = (function () {
           Motion.celebrate();
           if (!state.auth.wajib_ganti_sandi) { loadStaffHomeSummary(); loadNotifBadges(); }
         }
-          API.getNotifications().then(function (n) {
-         if (n && n.ok) {
-          state.badgePesan = Number(n.badge_pesan || 0);
-          state.badgeSuratMasuk = Number(n.badge_surat_masuk || 0);
-          state.badgeNotif = Number(n.badge_notif || 0);
-          render({ instant: true });
-        }
         else if (form.id === 'forcePwForm') {
         evt.preventDefault();
         var newPw = form.new_password.value || '';
