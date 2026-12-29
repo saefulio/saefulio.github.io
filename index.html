@@ -206,6 +206,36 @@
     .login-body { padding: clamp(16px, 2.5vh, 22px) 22px clamp(16px, 2.6vh, 22px); }
     .login-foot { position: relative; z-index: 2; text-align: center; font-size: 11.5px; color: var(--text-muted); margin-top: clamp(8px, 1.8vh, 14px); }
 
+    .field { margin-bottom: 13px; }
+    .label {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; font-weight: 700; color: var(--text-sec); margin-bottom: 6px;
+    }
+    .input, select.input, textarea.input {
+      width: 100%; padding: 11px 13px; border-radius: 12px;
+      border: 1px solid var(--border-strong); background: var(--surface-elev);
+      font-size: 13.5px; color: var(--text); outline: none;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    }
+    .input:focus, select.input:focus, textarea.input:focus {
+      border-color: var(--primary); background: var(--surface);
+      box-shadow: 0 0 0 3px rgba(29, 94, 240, 0.16);
+    }
+    .pw-wrap { position: relative; }
+    .pw-wrap .input { padding-right: 42px; }
+    .pw-eye {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+      color: var(--text-muted);
+    }
+    .pw-eye:hover { background: var(--surface-soft); color: var(--text); }
+    .pw-meter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 6px; }
+    .pw-meter i { display: block; height: 4px; border-radius: 999px; background: var(--border); transition: background 0.2s ease; }
+    .pw-meter.s1 i:nth-child(1) { background: var(--rose); }
+    .pw-meter.s2 i:nth-child(-n+2) { background: var(--amber); }
+    .pw-meter.s3 i:nth-child(-n+3) { background: var(--primary); }
+    .pw-meter.s4 i { background: var(--emerald); }
+    
     /* ========== BUTTONS & SPINNER ========== */
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -268,6 +298,10 @@
       background: linear-gradient(135deg, var(--primary), var(--indigo-b)); color: #fff;
       display: grid; place-items: center; box-shadow: 0 8px 18px -6px rgba(29, 94, 240, 0.45);
     }
+    .sb-brand h2 { font-size: 13.5px; font-weight: 800; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sb-brand p { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    .nav-list { display: flex; flex-direction: column; gap: 3px; flex: 1; }
     .nav-group-label {
       font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
       color: var(--text-muted); padding: 8px 10px 3px;
