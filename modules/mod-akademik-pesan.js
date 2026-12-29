@@ -1,5 +1,5 @@
 /**
- * mod-akademik-pesan.js — Modul Absensi & Izin, Materi/Tugas/Nilai, Pesan/Notifikasi & Asisten Modul Ajar AI (v8.2)
+ * mod-akademik-pesan.js — Absensi & Izin, Materi/Tugas/Nilai, Pesan & Asisten Gemini Per-Guru (v8.3)
  */
 (function () {
   'use strict';
@@ -24,13 +24,43 @@
       '<div class="m-body">' + body + '</div></div></div>';
   }
 
+  function extractCsvBlock(text) {
+    var m = String(text || '').match(/```csv\s*([\s\S]*?)```/i);
+    return m ? m[1].trim() : '';
+  }
+
+  function parseQuestionsCsv(text) {
+    var lines = String(text || '').replace(/\r/g, '').split('\n').filter(function (l) { return l.trim() !== ''; });
+    if (!lines.length) return [];
+    var delim = (lines[0].split(';').length > lines[0].split(',').length) ? ';' : ',';
+    function splitLine(line) {
+      var out = [], cur = '', inQ = false;
+      for (var i = 0; i < line.length; i++) {
+        var ch = line[i];
+        if (ch === '"') { if (inQ && line[i + 1] === '"') { cur += '"'; i++; } else inQ = !inQ; }
+        else if (ch === delim && !inQ) { out.push(cur.trim()); cur = ''; }
+        else cur += ch;
+      }
+      out.push(cur.trim()); return out;
+    }
+    var first = splitLine(lines[0]).map(function (h) { return h.toLowerCase(); });
+    var startIdx = (first[0] === 'tipe' || first[1] === 'teks_soal') ? 1 : 0;
+    var items = [];
+    for (var i = startIdx; i < lines.length; i++) {
+      var c = splitLine(lines[i]);
+      if (!c[1]) continue;
+      items.push({ tipe: String(c[0] || 'PG').toUpperCase(), teks_soal: c[1] || '', opsi_a: c[2] || '', opsi_b: c[3] || '', opsi_c: c[4] || '', opsi_d: c[5] || '', opsi_e: c[6] || '', kunci_jawaban: String(c[7] || '').toUpperCase(), bobot: Number(c[8]) || 1, gambar_url: c[9] || '' });
+    }
+    return items;
+  }
+
   function initAp() {
     return {
       abs: { loading: false, loaded: false, error: '', data: null, mode: 'HARIAN', subTab: 'absen', kelasId: '', mapelId: '', tanggal: todayISO() },
       ak: { loading: false, loaded: false, error: '', data: null, lastSid: '' },
       grades: { loading: false, loaded: false, error: '', items: [], lastSid: '' },
-      msg: { loading: false, loaded: false, error: '', data: null, filter: 'SEMUA' },
-      ai: { loading: false, loaded: false, error: '', data: null }
+      msg: { loading: false, loaded: false, error: '', data: null },
+      ai: { loading: false, loaded: false, error: '', data: null, mode: 'MODUL_AJAR', model: 'gemini-helium', models: [], exams: [], draftMapel: '', draftTingkat: 'Kelas 7', draftTopik: '', draftInstruksi: '', konteksLanjut: '' }
     };
   }
   var ap = initAp();
@@ -42,14 +72,11 @@
     ap.abs.loading = true; ap.abs.error = '';
     API.getAttendance({ mode: ap.abs.mode, kelas_id: ap.abs.kelasId, mapel_id: ap.abs.mapelId, tanggal: ap.abs.tanggal }).then(function (r) {
       ap.abs.loading = false;
-      if (r && r.ok) {
-        ap.abs.data = r; ap.abs.loaded = true;
-        if (!ap.abs.kelasId && r.kelas_id) ap.abs.kelasId = r.kelas_id;
-      } else ap.abs.error = (r && r.message) || 'Gagal memuat absensi.';
+      if (r && r.ok) { ap.abs.data = r; ap.abs.loaded = true; if (!ap.abs.kelasId && r.kelas_id) ap.abs.kelasId = r.kelas_id; }
+      else ap.abs.error = (r && r.message) || 'Gagal memuat absensi.';
       rerender(true);
     });
   }
-
   function loadAcademic(state, API) {
     if (ap.ak.loading) return;
     var anak = typeof core().getActiveAnak === 'function' ? core().getActiveAnak() : null;
@@ -61,7 +88,6 @@
       rerender(true);
     });
   }
-
   function loadGrades(state, API) {
     var anak = typeof core().getActiveAnak === 'function' ? core().getActiveAnak() : null;
     var sid = anak ? (anak.id || anak.siswa_id || '') : '';
@@ -73,7 +99,6 @@
       rerender(true);
     });
   }
-
   function loadMessages(state, API) {
     if (ap.msg.loading) return;
     ap.msg.loading = true; ap.msg.error = '';
@@ -83,7 +108,6 @@
       rerender(true);
     });
   }
-
   function loadModulAI(state, API) {
     if (ap.ai.loading) return;
     ap.ai.loading = true; ap.ai.error = '';
@@ -92,6 +116,11 @@
       if (r && r.ok) { ap.ai.data = r; ap.ai.loaded = true; } else ap.ai.error = (r && r.message) || 'Gagal memuat modul ajar.';
       rerender(true);
     });
+    if (window.LMS_API && typeof window.LMS_API.getExamList === 'function' && !ap.ai.exams.length) {
+      window.LMS_API.getExamList().then(function (ex) {
+        if (ex && ex.ok && Array.isArray(ex.exams)) ap.ai.exams = ex.exams;
+      });
+    }
   }
 
   /* ==================== STAFF: ABSENSI, IZIN & MATERI/TUGAS ==================== */
@@ -99,7 +128,6 @@
     if (!ap.abs.loaded && !ap.abs.loading && !ap.abs.error) setTimeout(function () { loadAttendance(state, API, defaultMode); }, 0);
     var d = ap.abs.data || {}, kOpts = d.kelas_options || [], mOpts = d.mapel_options || [], students = d.students || [], surat = d.surat_masuk || [];
     var sub = ap.abs.subTab, body = '';
-
     if (sub === 'absen') {
       body = '<div class="card" style="margin-bottom:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:end;">' +
         '<div style="min-width:140px;"><label class="label">Tanggal</label><input type="date" class="input" id="apAbsTgl" value="' + esc(ap.abs.tanggal) + '" /></div>' +
@@ -132,7 +160,6 @@
           return '<div style="padding:8px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;"><div><strong>' + esc(t.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(t.nama_kelas) + ' &bull; ' + tSubs.length + ' dikumpulkan</div></div><button type="button" class="btn btn-outline btn-xs" data-action="ap-sub-list" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '">Periksa</button></div>';
         }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada tugas.</p>') + '</div></div>';
     }
-
     return '<div class="view-enter"><div class="page-head"><div><h1 class="page-title">Absensi, Izin &amp; Pembelajaran</h1><p class="page-sub">Absensi Harian &amp; Mapel, verifikasi surat izin, serta materi &amp; tugas kelas.</p></div></div>' +
       (ap.abs.error ? alertBox('error', ap.abs.error) : '') +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
@@ -140,11 +167,10 @@
         '<button type="button" class="btn btn-sm ' + (sub === 'izin' ? 'btn-primary' : 'btn-outline') + '" data-action="ap-abs-tab" data-tab="izin">Surat Masuk Izin</button>' +
         '<button type="button" class="btn btn-sm ' + (sub === 'materi' ? 'btn-primary' : 'btn-outline') + '" data-action="ap-abs-tab" data-tab="materi">Materi &amp; Tugas</button></div>' + body + '</div>';
   }
-
   M.absen_harian = { onEnter: function (s, A) { loadAttendance(s, A, 'HARIAN'); }, render: function (s, A) { return renderAttendanceView(s, A, 'HARIAN'); } };
   M.absensi = { onEnter: function (s, A) { loadAttendance(s, A, s.auth.user.peran === 'ADMIN' ? 'HARIAN' : 'MAPEL'); }, render: function (s, A) { return renderAttendanceView(s, A, s.auth.user.peran === 'ADMIN' ? 'HARIAN' : 'MAPEL'); } };
 
-  /* ==================== PESAN (STAFF & MOBILE) ==================== */
+  /* ==================== PESAN ==================== */
   function renderMessagesBody(state, API, isMobile) {
     if (!ap.msg.loaded && !ap.msg.loading && !ap.msg.error) setTimeout(function () { loadMessages(state, API); }, 0);
     var d = ap.msg.data || {}, items = d.items || [], role = String((state.auth && state.auth.user && state.auth.user.peran) || '').toUpperCase();
@@ -157,35 +183,65 @@
         '<p style="font-size:13px;line-height:1.45;margin-bottom:6px;">' + esc(m.isi) + '</p>' +
         '<div style="font-size:11px;color:var(--text-muted);">Dari: ' + esc(m.nama_pengirim) + (m.tipe === 'PENGUMUMAN' ? ' &bull; ' + esc(m.nama_kelas) : (m.nama_penerima ? ' &rarr; ' + esc(m.nama_penerima) : '')) + ' &bull; ' + esc(m.dibuat_pada) + '</div></div>';
     }).join('') : '<div class="card" style="text-align:center;color:var(--text-muted);">' + (ap.msg.loading ? 'Memuat pesan...' : 'Belum ada pesan atau pengumuman.') + '</div>';
-
-    return '<div class="' + (isMobile ? '' : 'view-enter') + '">' +
-      '<div class="page-head" style="margin-bottom:12px;"><div><h1 class="page-title" style="font-size:' + (isMobile ? '17px' : '21px') + ';">Pesan &amp; Pengumuman</h1></div>' +
+    return '<div class="' + (isMobile ? '' : 'view-enter') + '"><div class="page-head" style="margin-bottom:12px;"><div><h1 class="page-title" style="font-size:' + (isMobile ? '17px' : '21px') + ';">Pesan &amp; Pengumuman</h1></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + (isStaff ? '<button type="button" class="btn btn-primary btn-xs" data-action="ap-msg-new" data-tipe="PENGUMUMAN">+ Pengumuman</button>' : '') + '<button type="button" class="btn btn-emerald btn-xs" data-action="ap-msg-new" data-tipe="CHAT">+ Pesan Baru</button></div></div>' +
       (ap.msg.error ? alertBox('error', ap.msg.error) : '') + listHtml + '</div>';
   }
   M.pesan = { onEnter: function (s, A) { loadMessages(s, A); }, render: function (s, A) { return renderMessagesBody(s, A, false); }, renderMobile: function (s, A) { return renderMessagesBody(s, A, true); } };
 
-  /* ==================== MODUL AJAR AI (STAFF) ==================== */
+  /* ==================== ASISTEN MODUL AJAR & GEMINI PRIBADI GURU ==================== */
   M.modul_ai = {
     onEnter: function (s, A) { loadModulAI(s, A); },
     render: function (s, A) {
       if (!ap.ai.loaded && !ap.ai.loading && !ap.ai.error) setTimeout(function () { loadModulAI(s, A); }, 0);
-      var d = ap.ai.data || {}, items = d.items || [];
-      return '<div class="view-enter"><div class="page-head"><div><h1 class="page-title">Asisten Modul Ajar AI</h1><p class="page-sub">Generator modul ajar terpandu tanpa data pribadi siswa (Kuota: ' + esc(d.terpakai_hari_ini || 0) + ' / ' + esc(d.kuota_harian || 10) + ' hari ini).</p></div></div>' +
+      var d = ap.ai.data || {}, items = d.items || [], hasOwn = !!d.has_personal_key;
+      var defaultModels = [{ id: 'gemini-helium', label: 'Gemini Helium (Seimbang & Cerdas)' }, { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Cepat & Hemat Kuota)' }, { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Penalaran Mendalam)' }];
+      var modelOpts = ap.ai.models.length ? ap.ai.models : defaultModels;
+      var modes = [
+        ['MODUL_AJAR', 'Modul Ajar Kurikulum Merdeka'],
+        ['BANK_SOAL_CSV', 'Pembuat Bank Soal + CSV Siap Ujian'],
+        ['LKPD', 'LKPD & Rubrik Penilaian'],
+        ['BAHAN_AJAR', 'Ringkasan Bahan Ajar & Ice Breaking'],
+        ['DIFERENSIASI', 'Diferensiasi, Remedial & Pengayaan'],
+        ['BEBAS', 'Asisten Pedagogi / Prompt Bebas']
+      ];
+
+      return '<div class="view-enter">' +
+        '<div class="page-head"><div><h1 class="page-title">Asisten AI Mengajar (Gemini)</h1><p class="page-sub">Hubungkan akun Google AI Studio Anda sendiri untuk kuota pribadi dan peran asisten yang lebih luas.</p></div></div>' +
+        '<div class="card" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
+          '<div>' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong>Koneksi Akun Gemini Pribadi:</strong> ' +
+              (hasOwn ? badge('Terhubung (' + (d.key_mask || '') + ')', 'b-emerald') : badge(d.school_key_available ? 'Memakai Kuota Sekolah (' + (d.terpakai_hari_ini || 0) + '/' + (d.kuota_harian || 10) + ')' : 'Belum Terhubung (Mode Template)', 'b-amber')) +
+            '</div>' +
+            '<p style="font-size:12px;color:var(--text-muted);margin-top:4px;">Kunci pribadi disimpan terisolasi di server (tidak tampil di Spreadsheet &amp; tidak terlihat pengguna lain). Jangan masukkan nama/data pribadi siswa ke prompt.</p>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-primary btn-sm" data-action="ap-ai-conn">' + (hasOwn ? 'Ganti API Key' : 'Hubungkan Akun Gemini') + '</button>' +
+            (hasOwn ? '<button type="button" class="btn btn-rose btn-sm" data-action="ap-ai-disc">Putuskan</button>' : '') +
+          '</div>' +
+        '</div>' +
         (ap.ai.error ? alertBox('error', ap.ai.error) : '') +
-        '<div class="grid-2"><form id="apAiForm" class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Buat Modul Ajar Baru</h3>' +
-          '<div class="field"><label class="label">Mata Pelajaran</label><input class="input" name="mapel" required placeholder="Matematika" /></div>' +
-          '<div class="grid-2"><div class="field"><label class="label">Tingkat / Kelas</label><input class="input" name="tingkat" required value="Kelas 7" /></div><div class="field"><label class="label">Alokasi Waktu</label><input class="input" name="alokasi_waktu" value="2 x 40 Menit" /></div></div>' +
-          '<div class="field"><label class="label">Topik Materi</label><input class="input" name="topik" required placeholder="Bilangan Bulat & Operasinya" /></div>' +
-          '<button type="submit" class="btn btn-primary btn-block">Generate Modul Ajar</button></form>' +
-        '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Riwayat Modul Tersimpan</h3>' +
+        (ap.ai.konteksLanjut ? alertBox('info', 'Mode Revisi/Tindak Lanjut aktif dari hasil sebelumnya. Ketik instruksi perbaikan di bawah atau klik Reset.') : '') +
+        '<div class="grid-2"><form id="apAiForm" class="card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-size:15px;font-weight:800;">Buat Konten Pembelajaran</h3>' + (ap.ai.konteksLanjut ? '<button type="button" class="btn btn-soft btn-xs" data-action="ap-ai-reset-ctx">Reset Konteks</button>' : '') + '</div>' +
+          '<div class="field"><label class="label">Peran Asisten</label><select class="input" name="mode_peran" id="apAiModeSel">' + modes.map(function (m) { return '<option value="' + m[0] + '"' + (ap.ai.mode === m[0] ? ' selected' : '') + '>' + esc(m[1]) + '</option>'; }).join('') + '</select></div>' +
+          '<div class="grid-2"><div class="field"><label class="label">Mata Pelajaran</label><input class="input" name="mapel" required value="' + esc(ap.ai.draftMapel) + '" placeholder="Matematika" /></div>' +
+          '<div class="field"><label class="label">Model Gemini</label><select class="input" name="model">' + modelOpts.map(function (m) { return '<option value="' + esc(m.id) + '"' + (ap.ai.model === m.id ? ' selected' : '') + '>' + esc(m.label) + '</option>'; }).join('') + '</select></div></div>' +
+          '<div class="grid-2"><div class="field"><label class="label">Tingkat / Kelas</label><input class="input" name="tingkat" required value="' + esc(ap.ai.draftTingkat || 'Kelas 7') + '" /></div>' +
+          (ap.ai.mode === 'BANK_SOAL_CSV'
+            ? '<div class="field"><label class="label">Jumlah Soal</label><input class="input" type="number" name="jumlah_soal" min="3" max="25" value="10" /></div>'
+            : '<div class="field"><label class="label">Alokasi Waktu</label><input class="input" name="alokasi_waktu" value="2 x 40 Menit" /></div>') + '</div>' +
+          '<div class="field"><label class="label">Topik Materi</label><input class="input" name="topik" value="' + esc(ap.ai.draftTopik) + '" placeholder="Contoh: Persamaan Linear Satu Variabel" /></div>' +
+          '<div class="field"><label class="label">Instruksi Khusus / Prompt Bebas</label><textarea class="input" name="instruksi_tambahan" rows="3" placeholder="Contoh: Fokuskan pada soal cerita kontekstual, sertakan rubrik, atau buat versi lebih ringkas...">' + esc(ap.ai.draftInstruksi) + '</textarea></div>' +
+          '<button type="submit" class="btn btn-primary btn-block">Generate dengan Asisten AI</button></form>' +
+        '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Riwayat Hasil Asisten AI</h3>' +
           (items.length ? items.map(function (m) {
-            return '<div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><strong>' + esc(m.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(m.sumber) + ' &bull; ' + esc(m.dibuat_pada) + '</div></div><button type="button" class="btn btn-outline btn-xs" data-action="ap-ai-view" data-id="' + esc(m.id) + '">Lihat</button></div>';
-          }).join('') : '<p style="font-size:13px;color:var(--text-muted);">' + (ap.ai.loading ? 'Memuat...' : 'Belum ada modul tersimpan.') + '</p>') + '</div></div></div>';
+            return '<div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><strong>' + esc(m.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(m.sumber) + ' &bull; ' + esc(m.dibuat_pada) + '</div></div><button type="button" class="btn btn-outline btn-xs" data-action="ap-ai-view" data-id="' + esc(m.id) + '">Buka</button></div>';
+          }).join('') : '<p style="font-size:13px;color:var(--text-muted);">' + (ap.ai.loading ? 'Memuat...' : 'Belum ada riwayat.') + '</p>') + '</div></div></div>';
     }
   };
 
-  /* ==================== MOBILE SISWA / ORTU: AKADEMIK & NILAI ==================== */
+  /* ==================== MOBILE SISWA / ORTU ==================== */
   M.akademik = {
     onEnter: function (s, A) { loadAcademic(s, A); },
     renderMobile: function (s, A) {
@@ -196,9 +252,7 @@
       var subMap = {}; subs.forEach(function (x) { subMap[x.tugas_id] = x; });
       return '<div style="display:flex;flex-direction:column;gap:12px;">' + (ap.ak.error ? alertBox('error', ap.ak.error) : '') +
         '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:8px;">Materi Ajar Kelas</h3>' +
-        (mat.length ? mat.map(function (m) {
-          return '<div style="padding:9px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><strong>' + esc(m.judul) + '</strong><div style="font-size:11.5px;color:var(--text-muted);">' + esc(m.nama_mapel) + ' &bull; ' + esc(m.nama_guru) + '</div></div>' + (m.url_media ? '<a class="btn btn-outline btn-xs" href="' + esc(m.url_media) + '" target="_blank" rel="noopener">Buka</a>' : '') + '</div>';
-        }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada materi aktif.</p>') + '</div>' +
+        (mat.length ? mat.map(function (m) { return '<div style="padding:9px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><strong>' + esc(m.judul) + '</strong><div style="font-size:11.5px;color:var(--text-muted);">' + esc(m.nama_mapel) + ' &bull; ' + esc(m.nama_guru) + '</div></div>' + (m.url_media ? '<a class="btn btn-outline btn-xs" href="' + esc(m.url_media) + '" target="_blank" rel="noopener">Buka</a>' : '') + '</div>'; }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada materi aktif.</p>') + '</div>' +
         '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:8px;">Tugas Kelas</h3>' +
         (tgs.length ? tgs.map(function (t) {
           var sub = subMap[t.id];
@@ -209,7 +263,6 @@
         }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada tugas aktif.</p>') + '</div></div>';
     }
   };
-
   M.nilai = {
     onEnter: function (s, A) { loadGrades(s, A); },
     renderMobile: function (s, A) {
@@ -219,49 +272,62 @@
       return '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:8px;">Rekap Nilai Ujian &amp; Tugas</h3>' + (ap.grades.error ? alertBox('error', ap.grades.error) : '') +
         (ap.grades.items.length ? ap.grades.items.map(function (it) {
           return '<div style="padding:9px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><div>' + badge(it.jenis, it.jenis === 'UJIAN' ? 'b-primary' : 'b-emerald') + ' <strong>' + esc(it.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(it.mapel) + '</div></div><div style="font-size:18px;font-weight:800;" class="tabular">' + esc(it.nilai) + '</div></div>';
-        }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">' + (ap.grades.loading ? 'Memuat nilai...' : 'Belum ada nilai yang dipublikasikan.') + '</p>') + '</div>';
+        }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">' + (ap.grades.loading ? 'Memuat nilai...' : 'Belum ada nilai.') + '</p>') + '</div>';
     }
   };
 
-  /* ==================== HOOKS: AJUKAN IZIN & NOTIFIKASI ==================== */
-  M._openIzin = function (state, API) {
+  M._openIzin = function (s, A) {
     var anak = typeof core().getActiveAnak === 'function' ? core().getActiveAnak() : null;
-    var sid = anak ? (anak.id || anak.siswa_id || '') : '';
-    openModal({ kind: 'ap_izin_form', siswa_id: sid, nama: anak ? (anak.nama || anak.nama_siswa || '') : '' });
+    openModal({ kind: 'ap_izin_form', siswa_id: anak ? (anak.id || anak.siswa_id || '') : '', nama: anak ? (anak.nama || anak.nama_siswa || '') : '' });
   };
-
   M._openNotif = function (state, API) {
     API.getNotifications().then(function (r) {
       if (r && r.ok) {
-        state.badgePesan = Number(r.badge_pesan || 0);
-        state.badgeSuratMasuk = Number(r.badge_surat_masuk || 0);
-        state.badgeNotif = Number(r.badge_notif || 0);
+        state.badgePesan = Number(r.badge_pesan || 0); state.badgeSuratMasuk = Number(r.badge_surat_masuk || 0); state.badgeNotif = Number(r.badge_notif || 0);
         openModal({ kind: 'ap_notif', data: r });
       } else toast((r && r.message) || 'Gagal memuat notifikasi.');
     });
   };
 
   /* ==================== MODALS ==================== */
+  M._modals.ap_ai_key = function () {
+    return modalShell('Hubungkan Akun Gemini Pribadi',
+      '<div class="alert-box is-info" style="margin-bottom:12px;"><div>1. Buka <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:700;">aistudio.google.com/apikey</a> dan masuk dengan akun Google Anda.<br/>2. Klik <strong>Create API key</strong> lalu salin kuncinya (<code>AIza...</code>).<br/>3. Tempel di bawah ini. Server akan langsung memverifikasi kunci &amp; model yang tersedia untuk akun Anda.</div></div>' +
+      '<form id="apAiKeyForm"><div class="field"><label class="label">Gemini API Key Anda</label><input class="input" name="api_key" type="password" required placeholder="AIzaSy..." autocomplete="off" /></div>' +
+      '<button type="submit" class="btn btn-primary btn-block">Verifikasi &amp; Hubungkan Akun</button></form>', 'compact');
+  };
+
+  M._modals.ap_ai_view = function (m) {
+    var csv = extractCsvBlock(m.konten || '');
+    var exOpts = (ap.ai.exams || []).map(function (ex) { return '<option value="' + esc(ex.id) + '">' + esc(ex.judul) + '</option>'; }).join('');
+    return modalShell(m.judul || 'Hasil Asisten AI',
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' +
+        '<button type="button" class="btn btn-primary btn-xs" data-action="ap-ai-copy">Salin Semua Teks</button>' +
+        (csv ? '<button type="button" class="btn btn-emerald btn-xs" data-action="ap-ai-copy-csv">Salin CSV Soal</button>' : '') +
+        '<button type="button" class="btn btn-outline btn-xs" data-action="ap-ai-followup">Revisi / Tindak Lanjut</button>' +
+      '</div>' +
+      (csv && exOpts ? '<form id="apAiImportExamForm" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px;border-radius:12px;background:var(--surface-elev);border:1px solid var(--border);margin-bottom:10px;"><select class="input" name="ujian_id" style="flex:1;min-width:180px;">' + exOpts + '</select><button type="submit" class="btn btn-emerald btn-xs">Kirim Soal ke Paket Ujian Ini</button></form>' : '') +
+      '<pre id="apAiPre" style="white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.55;">' + esc(m.konten || '') + '</pre>', 'wide');
+  };
+
   M._modals.ap_izin_form = function (m) {
     return modalShell('Ajukan Sakit / Izin: ' + (m.nama || ''), '<form id="apIzinForm" data-sid="' + esc(m.siswa_id || '') + '">' +
       '<div class="field"><label class="label">Jenis</label><select class="input" name="jenis"><option value="SAKIT">SAKIT</option><option value="IZIN">IZIN</option></select></div>' +
       '<div class="grid-2"><div class="field"><label class="label">Mulai</label><input class="input" type="date" name="tanggal_mulai" required value="' + esc(todayISO()) + '" /></div><div class="field"><label class="label">Selesai</label><input class="input" type="date" name="tanggal_selesai" required value="' + esc(todayISO()) + '" /></div></div>' +
-      '<div class="field"><label class="label">Alasan</label><textarea class="input" name="alasan" rows="3" required minlength="3" placeholder="Tuliskan keterangan sakit/izin..."></textarea></div>' +
-      '<div class="field"><label class="label">Tautan Surat / Bukti (opsional)</label><input class="input" name="drive_file_id" placeholder="ID/Link Google Drive jika ada" /></div>' +
+      '<div class="field"><label class="label">Alasan</label><textarea class="input" name="alasan" rows="3" required minlength="3"></textarea></div>' +
+      '<div class="field"><label class="label">Tautan Surat / Bukti (opsional)</label><input class="input" name="drive_file_id" /></div>' +
       '<button type="submit" class="btn btn-primary btn-block">Kirim ke Wali Kelas</button></form>', 'compact');
   };
-
   M._modals.ap_mat_form = function () {
     var d = ap.abs.data || {}, kOpts = d.kelas_options || [], mOpts = d.mapel_options || [];
     return modalShell('Tambah Materi Ajar', '<form id="apMatForm">' +
       '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label class="label">Mapel</label><select class="input" name="mapel_id" required>' + mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') + '</select></div></div>' +
       '<div class="field"><label class="label">Judul Materi</label><input class="input" name="judul" required /></div>' +
-      '<div class="field"><label class="label">Tautan Media / Drive (opsional)</label><input class="input" name="url_media" placeholder="https://..." /></div>' +
+      '<div class="field"><label class="label">Tautan Media</label><input class="input" name="url_media" /></div>' +
       '<div class="field"><label class="label">Deskripsi</label><textarea class="input" name="deskripsi" rows="2"></textarea></div>' +
       '<button type="submit" class="btn btn-primary btn-block">Terbitkan Materi</button></form>', 'compact');
   };
-
   M._modals.ap_tgs_form = function () {
     var d = ap.abs.data || {}, kOpts = d.kelas_options || [], mOpts = d.mapel_options || [];
     return modalShell('Buat Tugas Kelas', '<form id="apTgsForm">' +
@@ -272,22 +338,17 @@
       '<div class="field"><label class="label">Instruksi</label><textarea class="input" name="instruksi" rows="3"></textarea></div>' +
       '<button type="submit" class="btn btn-emerald btn-block">Terbitkan Tugas</button></form>', 'compact');
   };
-
   M._modals.ap_sub_list = function (m) {
     var subs = ((ap.ak.data && ap.ak.data.submissions) || []).filter(function (s) { return s.tugas_id === m.tugas_id; });
-    return modalShell('Pengumpulan Tugas: ' + (m.judul || ''), '<div class="table-wrap"><table class="data-table"><thead><tr><th>Siswa</th><th>Jawaban / Catatan</th><th>Nilai</th><th style="text-align:right;">Nilai Baru</th></tr></thead><tbody>' +
+    return modalShell('Pengumpulan Tugas: ' + (m.judul || ''), '<div class="table-wrap"><table class="data-table"><thead><tr><th>Siswa</th><th>Jawaban</th><th>Nilai</th><th style="text-align:right;">Nilai Baru</th></tr></thead><tbody>' +
       (subs.length ? subs.map(function (s) {
         return '<tr><td><strong>' + esc(s.nama_siswa) + '</strong><div style="font-size:11px;">' + esc(s.status) + '</div></td><td style="font-size:12px;">' + esc(s.catatan_siswa || '-') + '</td><td class="tabular"><strong>' + esc(s.nilai !== '' ? s.nilai : '-') + '</strong></td>' +
           '<td style="text-align:right;"><form class="apGradeSubForm" data-id="' + esc(s.id) + '" style="display:inline-flex;gap:4px;"><input class="input" type="number" name="nilai" min="0" max="100" style="width:72px;padding:4px 8px;" required value="' + esc(s.nilai || 0) + '" /><button type="submit" class="btn btn-primary btn-xs">Simpan</button></form></td></tr>';
-      }).join('') : '<tr><td colspan="4" style="text-align:center;padding:18px;">Belum ada siswa mengumpulkan.</td></tr>') + '</tbody></table></div>', 'wide');
+      }).join('') : '<tr><td colspan="4" style="text-align:center;padding:18px;">Belum ada yang mengumpulkan.</td></tr>') + '</tbody></table></div>', 'wide');
   };
-
   M._modals.ap_tgs_submit = function (m) {
-    return modalShell('Kumpulkan Tugas: ' + (m.judul || ''), '<form id="apSubmitTgsForm" data-id="' + esc(m.tugas_id) + '">' +
-      '<div class="field"><label class="label">Jawaban / Tautan Tugas</label><textarea class="input" name="catatan_siswa" rows="4" required placeholder="Ketik jawaban atau tempel tautan dokumen..."></textarea></div>' +
-      '<button type="submit" class="btn btn-primary btn-block">Kirim Jawaban</button></form>', 'compact');
+    return modalShell('Kumpulkan Tugas: ' + (m.judul || ''), '<form id="apSubmitTgsForm" data-id="' + esc(m.tugas_id) + '"><div class="field"><label class="label">Jawaban / Tautan</label><textarea class="input" name="catatan_siswa" rows="4" required></textarea></div><button type="submit" class="btn btn-primary btn-block">Kirim</button></form>', 'compact');
   };
-
   M._modals.ap_msg_form = function (m) {
     var d = ap.msg.data || {}, contacts = d.contacts || [], kOpts = d.kelas_options || [], isAnn = m.tipe === 'PENGUMUMAN';
     return modalShell(isAnn ? 'Kirim Pengumuman Kelas' : 'Kirim Pesan Langsung', '<form id="apMsgForm" data-tipe="' + esc(m.tipe) + '">' +
@@ -297,21 +358,27 @@
       '<div class="field"><label class="label">Isi Pesan</label><textarea class="input" name="isi" rows="4" required></textarea></div>' +
       '<button type="submit" class="btn btn-primary btn-block">Kirim</button></form>', 'compact');
   };
-
-  M._modals.ap_ai_view = function (m) {
-    return modalShell(m.judul || 'Modul Ajar', '<pre style="white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.55;">' + esc(m.konten || '') + '</pre>', 'wide');
-  };
-
   M._modals.ap_notif = function (m) {
     var d = m.data || {}, items = d.items || [];
     return modalShell('Notifikasi (' + Number(d.badge_notif || 0) + ')',
       (d.badge_surat_masuk > 0 ? alertBox('warn', 'Terdapat ' + d.badge_surat_masuk + ' pengajuan Sakit/Izin menunggu verifikasi.') : '') +
-      (items.length ? items.map(function (it) {
-        return '<div style="padding:10px 0;border-bottom:1px solid var(--border);"><strong>' + esc(it.judul) + '</strong><p style="font-size:12.5px;color:var(--text-muted);">' + esc(it.deskripsi) + '</p></div>';
-      }).join('') : '<p style="font-size:13px;color:var(--text-muted);">Tidak ada pesan baru yang belum dibaca.</p>'), 'compact');
+      (items.length ? items.map(function (it) { return '<div style="padding:10px 0;border-bottom:1px solid var(--border);"><strong>' + esc(it.judul) + '</strong><p style="font-size:12.5px;color:var(--text-muted);">' + esc(it.deskripsi) + '</p></div>'; }).join('') : '<p style="font-size:13px;color:var(--text-muted);">Tidak ada pesan baru.</p>'), 'compact');
   };
 
-  /* ==================== EVENT HANDLERS ==================== */
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'apAiModeSel') {
+      var frm = document.getElementById('apAiForm');
+      if (frm) {
+        ap.ai.draftMapel = frm.mapel.value;
+        ap.ai.draftTingkat = frm.tingkat.value;
+        ap.ai.draftTopik = frm.topik.value;
+        ap.ai.draftInstruksi = frm.instruksi_tambahan.value;
+      }
+      ap.ai.mode = e.target.value;
+      rerender(true);
+    }
+  });
+
   var prevClick = M._handleClick;
   M._handleClick = function (act, el, evt, state, API) {
     if (act.indexOf('ap-') !== 0) { if (typeof prevClick === 'function') prevClick(act, el, evt, state, API); return; }
@@ -327,11 +394,25 @@
     else if (act === 'ap-sub-list') openModal({ kind: 'ap_sub_list', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
     else if (act === 'ap-tgs-submit') openModal({ kind: 'ap_tgs_submit', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
     else if (act === 'ap-msg-new') openModal({ kind: 'ap_msg_form', tipe: el.getAttribute('data-tipe') || 'CHAT' });
-    else if (act === 'ap-msg-read') {
-      API.markMessageRead(el.getAttribute('data-id')).then(function (r) { if (r && r.ok) loadMessages(state, API); });
-    } else if (act === 'ap-ai-view') {
+    else if (act === 'ap-msg-read') API.markMessageRead(el.getAttribute('data-id')).then(function (r) { if (r && r.ok) loadMessages(state, API); });
+    else if (act === 'ap-ai-conn') openModal({ kind: 'ap_ai_key' });
+    else if (act === 'ap-ai-disc') {
+      API.deleteTeacherGeminiKey().then(function (r) { toast((r && r.message) || 'Diputuskan.'); if (r && r.ok) { ap.ai.models = []; loadModulAI(state, API); } });
+    } else if (act === 'ap-ai-reset-ctx') { ap.ai.konteksLanjut = ''; rerender(true); }
+    else if (act === 'ap-ai-view') {
       var mod = ((ap.ai.data && ap.ai.data.items) || []).filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
-      if (mod) openModal({ kind: 'ap_ai_view', judul: mod.judul, konten: mod.konten_modul });
+      if (mod) { ap.ai.currentView = mod; openModal({ kind: 'ap_ai_view', judul: mod.judul, konten: mod.konten_modul }); }
+    } else if (act === 'ap-ai-copy') {
+      var pre = document.getElementById('apAiPre');
+      if (pre && navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(function () { toast('Teks disalin.'); });
+    } else if (act === 'ap-ai-copy-csv') {
+      var preCsv = document.getElementById('apAiPre'), cTxt = preCsv ? extractCsvBlock(preCsv.textContent) : '';
+      if (cTxt && navigator.clipboard) navigator.clipboard.writeText(cTxt).then(function () { toast('CSV soal disalin! Siap ditempel ke Bank Soal.'); });
+    } else if (act === 'ap-ai-followup') {
+      var p2 = document.getElementById('apAiPre');
+      ap.ai.konteksLanjut = p2 ? p2.textContent : '';
+      if (ap.ai.currentView) { ap.ai.draftMapel = ap.ai.currentView.mapel_id || ap.ai.draftMapel; ap.ai.draftTopik = ap.ai.currentView.topik || ap.ai.draftTopik; }
+      closeModal(); rerender(true); toast('Ketik instruksi revisi/lanjutan lalu klik Generate.');
     }
   };
 
@@ -345,37 +426,55 @@
 
     if (fid === 'apAbsForm') {
       var students = (ap.abs.data && ap.abs.data.students) || [];
-      var recs = students.map(function (st) { return { siswa_id: st.siswa_id, status: String(fd.get('st_' + st.siswa_id) || 'HADIR'), keterangan: String(fd.get('ket_' + st.siswa_id) || '').trim() }; });
-      API.saveAttendance({ kelas_id: ap.abs.kelasId, tanggal: ap.abs.tanggal, mode: ap.abs.mode, mapel_id: ap.abs.mapelId, records: recs }).then(function (r) {
-        done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAttendance(state, API);
-      });
+      API.saveAttendance({ kelas_id: ap.abs.kelasId, tanggal: ap.abs.tanggal, mode: ap.abs.mode, mapel_id: ap.abs.mapelId, records: students.map(function (st) { return { siswa_id: st.siswa_id, status: String(fd.get('st_' + st.siswa_id) || 'HADIR'), keterangan: String(fd.get('ket_' + st.siswa_id) || '').trim() }; }) }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAttendance(state, API); });
     } else if (fid === 'apIzinForm') {
-      API.submitIzin({ siswa_id: form.getAttribute('data-sid') || '', jenis: String(fd.get('jenis') || 'SAKIT'), tanggal_mulai: String(fd.get('tanggal_mulai') || ''), tanggal_selesai: String(fd.get('tanggal_selesai') || ''), alasan: String(fd.get('alasan') || '').trim(), drive_file_id: String(fd.get('drive_file_id') || '').trim() }).then(function (r) {
-        done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) closeModal();
-      });
+      API.submitIzin({ siswa_id: form.getAttribute('data-sid') || '', jenis: String(fd.get('jenis') || 'SAKIT'), tanggal_mulai: String(fd.get('tanggal_mulai') || ''), tanggal_selesai: String(fd.get('tanggal_selesai') || ''), alasan: String(fd.get('alasan') || '').trim(), drive_file_id: String(fd.get('drive_file_id') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) closeModal(); });
     } else if (fid === 'apMatForm') {
-      API.saveMateri({ kelas_id: String(fd.get('kelas_id') || ''), mapel_id: String(fd.get('mapel_id') || ''), judul: String(fd.get('judul') || '').trim(), url_media: String(fd.get('url_media') || '').trim(), deskripsi: String(fd.get('deskripsi') || '').trim() }).then(function (r) {
-        done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); }
-      });
+      API.saveMateri({ kelas_id: String(fd.get('kelas_id') || ''), mapel_id: String(fd.get('mapel_id') || ''), judul: String(fd.get('judul') || '').trim(), url_media: String(fd.get('url_media') || '').trim(), deskripsi: String(fd.get('deskripsi') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
     } else if (fid === 'apTgsForm') {
-      API.saveTugas({ kelas_id: String(fd.get('kelas_id') || ''), mapel_id: String(fd.get('mapel_id') || ''), judul: String(fd.get('judul') || '').trim(), tenggat: String(fd.get('tenggat') || ''), instruksi: String(fd.get('instruksi') || '').trim() }).then(function (r) {
-        done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); }
-      });
+      API.saveTugas({ kelas_id: String(fd.get('kelas_id') || ''), mapel_id: String(fd.get('mapel_id') || ''), judul: String(fd.get('judul') || '').trim(), tenggat: String(fd.get('tenggat') || ''), instruksi: String(fd.get('instruksi') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
     } else if (fid === 'apSubmitTgsForm') {
-      API.submitTugas({ tugas_id: form.getAttribute('data-id'), catatan_siswa: String(fd.get('catatan_siswa') || '').trim() }).then(function (r) {
-        done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); }
-      });
+      API.submitTugas({ tugas_id: form.getAttribute('data-id'), catatan_siswa: String(fd.get('catatan_siswa') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
     } else if (isGradeSub) {
-      API.gradeTugas({ submission_id: form.getAttribute('data-id'), nilai: Number(fd.get('nilai')) || 0 }).then(function (r) {
-        done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAcademic(state, API);
-      });
+      API.gradeTugas({ submission_id: form.getAttribute('data-id'), nilai: Number(fd.get('nilai')) || 0 }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAcademic(state, API); });
     } else if (fid === 'apMsgForm') {
-      API.sendMessage({ tipe: form.getAttribute('data-tipe'), kelas_id: String(fd.get('kelas_id') || ''), penerima_id: String(fd.get('penerima_id') || ''), judul: String(fd.get('judul') || '').trim(), isi: String(fd.get('isi') || '').trim() }).then(function (r) {
-        done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMessages(state, API); }
+      API.sendMessage({ tipe: form.getAttribute('data-tipe'), kelas_id: String(fd.get('kelas_id') || ''), penerima_id: String(fd.get('penerima_id') || ''), judul: String(fd.get('judul') || '').trim(), isi: String(fd.get('isi') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMessages(state, API); } });
+    } else if (fid === 'apAiKeyForm') {
+      API.saveTeacherGeminiKey(String(fd.get('api_key') || '').trim()).then(function (r) {
+        done(); toast((r && r.message) || 'Selesai.');
+        if (r && r.ok) {
+          if (Array.isArray(r.models) && r.models.length) { ap.ai.models = r.models; ap.ai.model = r.models[0].id; }
+          closeModal(); loadModulAI(state, API);
+        }
       });
     } else if (fid === 'apAiForm') {
-      API.generateModuleAI({ mapel: String(fd.get('mapel') || '').trim(), tingkat: String(fd.get('tingkat') || 'Kelas 7').trim(), alokasi_waktu: String(fd.get('alokasi_waktu') || '').trim(), topik: String(fd.get('topik') || '').trim() }).then(function (r) {
-        done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadModulAI(state, API);
+      ap.ai.mode = String(fd.get('mode_peran') || 'MODUL_AJAR');
+      ap.ai.model = String(fd.get('model') || 'gemini-helium');
+      ap.ai.draftMapel = String(fd.get('mapel') || '').trim();
+      ap.ai.draftTingkat = String(fd.get('tingkat') || 'Kelas 7').trim();
+      ap.ai.draftTopik = String(fd.get('topik') || '').trim();
+      ap.ai.draftInstruksi = String(fd.get('instruksi_tambahan') || '').trim();
+      API.generateModuleAI({
+        mode_peran: ap.ai.mode, model: ap.ai.model,
+        mapel: ap.ai.draftMapel, tingkat: ap.ai.draftTingkat,
+        alokasi_waktu: String(fd.get('alokasi_waktu') || '2 x 40 Menit').trim(),
+        jumlah_soal: Number(fd.get('jumlah_soal')) || 5,
+        topik: ap.ai.draftTopik, instruksi_tambahan: ap.ai.draftInstruksi,
+        konteks_lanjut: ap.ai.konteksLanjut
+      }).then(function (r) {
+        done(); toast((r && r.message) || 'Selesai.');
+        if (r && r.ok && r.modul) {
+          ap.ai.konteksLanjut = '';
+          ap.ai.currentView = r.modul;
+          loadModulAI(state, API);
+          openModal({ kind: 'ap_ai_view', judul: r.modul.judul, konten: r.modul.konten_modul });
+        }
+      });
+    } else if (fid === 'apAiImportExamForm') {
+      var preEl = document.getElementById('apAiPre'), qs = parseQuestionsCsv(preEl ? extractCsvBlock(preEl.textContent) : '');
+      if (!qs.length) { done(); return toast('Format CSV soal tidak terbaca.'); }
+      window.LMS_API.saveExamQuestions({ ujian_id: String(fd.get('ujian_id') || ''), questions: qs }).then(function (r) {
+        done(); toast(r && r.ok ? (r.saved + ' soal dikirim ke Paket Ujian!') : ((r && r.message) || 'Gagal mengirim soal.'));
       });
     }
   };
