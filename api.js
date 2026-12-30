@@ -1,12 +1,12 @@
 /**
- * api.js — Klien API Adaptif (GAS <-> REST) + Retry Jitter + Micro-Cache Baca (v8.2)
+ * api.js — Klien API Adaptif (GAS <-> REST) + Retry Jitter + Cache sessionStorage (v8.8)
  */
 window.LMS_API = (function () {
   'use strict';
 
   var TOKEN_KEY = 'lms_smpn1_session_token';
-  var _inFlight = {}; // <-- TAMBAHKAN BARIS INI
   var CACHE_KEY = 'lms_read_cache_v1';
+  var _inFlight = {};
   var _readCache = {};
 
   var CACHEABLE_READS = {
@@ -31,6 +31,10 @@ window.LMS_API = (function () {
       else window.sessionStorage.removeItem(TOKEN_KEY);
     } catch (e) {}
   }
+  function clearReadCache() {
+    _readCache = {};
+    try { window.sessionStorage.removeItem(CACHE_KEY); } catch (e) {}
+  }
   function loadReadCache() {
     try {
       if (!getToken()) { window.sessionStorage.removeItem(CACHE_KEY); return; }
@@ -45,10 +49,6 @@ window.LMS_API = (function () {
     } catch (e) {}
   }
   function clearToken() { setToken(''); clearReadCache(); }
-  function clearReadCache() {
-    _readCache = {};
-    try { window.sessionStorage.removeItem(CACHE_KEY); } catch (e) {}
-  }
   function getCached(action, payload, maxAgeMs) {
     if (!CACHEABLE_READS[action] || !getToken()) return null;
     var reqKey = action + '|' + JSON.stringify(payload || {});
@@ -69,7 +69,7 @@ window.LMS_API = (function () {
 
   function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-  function sOnce(action, payload, opts) {
+  function sendOnce(action, payload, opts) {
     var cfg = window.LMS_CONFIG || {};
     var transport = pickTransport(action);
     var timeoutMs = Number(cfg.REQUEST_TIMEOUT_MS) || 20000;
@@ -143,7 +143,7 @@ window.LMS_API = (function () {
     var attempt = 0;
 
     function execWithRetry() {
-      return sOnce(action, payload, opts).then(function (res) {
+      return sendOnce(action, payload, opts).then(function (res) {
         var retryable = res && (res.code === 'SERVER_BUSY' || res.code === 'TIMEOUT' || res.code === 'NETWORK_ERROR');
         if (retryable && attempt < maxRetries && action !== 'login') {
           attempt++;
