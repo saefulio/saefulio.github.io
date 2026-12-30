@@ -143,6 +143,7 @@
         if (clean === 'kelastujuan' || clean === 'kelasbaru' || clean === 'kelas') return 'kelas_tujuan';
         if (clean === 'nohp' || clean === 'nohportu' || clean === 'nohpsiswa' || clean === 'telepon' || clean === 'wa') return 'no_hp';
         if (clean === 'noabsen' || clean === 'absen') return 'no_absen';
+        if (clean === 'nisnanak' || clean === 'idanak' || clean === 'anak') return 'nisn_anak';
         return k.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '');
       }
 
@@ -184,7 +185,17 @@
             return str;
           }
         }
-
+        
+        if (cleanKey === 'peran') {
+          return str.toUpperCase().replace(/\s+/g, '_');
+        }
+        if (cleanKey === 'nisn_anak') {
+          return str.split(/[,;]+/).map(function (t) {
+            var s = t.trim().replace(/^'+/, '');
+            if (/^\d{6,9}$/.test(s)) { while (s.length < 10) s = '0' + s; }
+            return s;
+          }).filter(Boolean).join(', ');
+        }
         return str;
       }
 
@@ -295,6 +306,10 @@
     var s = String(st || '').toUpperCase();
     var c = (s === 'AKTIF' || s === 'LENGKAP') ? 'b-emerald' : (s === 'NONAKTIF' ? 'b-rose' : ((s === 'ARSIP' || s === 'BELUM_LENGKAP' || s === 'DRAF' || s === 'SELESAI') ? 'b-amber' : 'b-muted'));
     return '<span class="badge ' + c + '">' + esc(s || '-') + '</span>';
+  }
+  function roleLabel(r) {
+    var s = String(r || '').toUpperCase();
+    return s === 'ORANG_TUA' ? 'ORANG TUA' : s;
   }
   function modalShell(title, body, w) {
     return '<div class="modal-root" data-backdrop="1"><div class="modal-sheet ' + (w || '') + '"><div class="sheet-handle-zone"><div class="sheet-handle"></div></div>' +
@@ -651,16 +666,21 @@
   M._modals.ba_akun_form = function (m) {
     var u = m.user || null, role = u ? String(u.peran).toUpperCase() : 'SISWA', linked = (u && Array.isArray(u.anak_ids)) ? u.anak_ids : [];
     var siswaChk = ms.akun.siswaAll.length ? ms.akun.siswaAll.map(function (s) {
-      return '<label style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12.5px;"><input type="checkbox" name="anak_ids" value="' + esc(s.id) + '"' + (linked.indexOf(s.id) !== -1 ? ' checked' : '') + ' /><span>' + esc(s.nama_lengkap) + ' (' + esc(s.identifier) + ')</span></label>';
+      var hay = String((s.nama_lengkap || '') + ' ' + (s.identifier || '')).toLowerCase();
+      return '<label class="ba-anak-item" data-search="' + esc(hay) + '" style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12.5px;">' +
+        '<input type="checkbox" name="anak_ids" value="' + esc(s.id) + '"' + (linked.indexOf(s.id) !== -1 ? ' checked' : '') + ' />' +
+        '<span>' + esc(s.nama_lengkap) + ' <span style="color:var(--text-muted);">(' + esc(s.identifier) + ')</span></span></label>';
     }).join('') : '<div style="font-size:12px;color:var(--text-muted);">Belum ada siswa aktif.</div>';
     return modalShell(u ? 'Edit Akun' : 'Tambah Akun Baru',
       '<form id="baAkunForm" data-id="' + esc(u ? u.id : '') + '" data-role="' + esc(role) + '">' +
-        (u ? '<div class="field"><label class="label">Peran</label><input class="input" readonly value="' + esc(role) + '" /></div>'
-           : '<div class="field"><label class="label">Peran</label><select class="input" name="peran" id="baAkunRoleSel" data-action="ba-role-toggle"><option value="SISWA">SISWA</option><option value="GURU">GURU</option><option value="ORANG_TUA">ORANG_TUA</option><option value="ADMIN">ADMIN</option></select></div>') +
-        '<div class="field"><label class="label">ID Login (NISN / NIP / Email)</label><input class="input" name="identifier" required value="' + esc(u ? u.identifier : '') + '" /></div>' +
+        (u ? '<div class="field"><label class="label">Peran</label><input class="input" readonly value="' + esc(roleLabel(role)) + '" /></div>'
+           : '<div class="field"><label class="label">Peran</label><select class="input" name="peran" id="baAkunRoleSel" data-action="ba-role-toggle"><option value="SISWA">SISWA</option><option value="GURU">GURU</option><option value="ORANG_TUA">ORANG TUA</option><option value="ADMIN">ADMIN</option></select></div>') +
+        '<div class="field"><label class="label">ID Login (NISN / NIP / No. HP Ortu)</label><input class="input" name="identifier" required value="' + esc(u ? u.identifier : '') + '" /></div>' +
         '<div class="field"><label class="label">Nama Lengkap</label><input class="input" name="nama_lengkap" required value="' + esc(u ? u.nama_lengkap : '') + '" /></div>' +
         '<div class="grid-2"><div class="field"><label class="label">No. HP / WA</label><input class="input" name="no_hp" value="' + esc(u ? u.no_hp : '') + '" /></div><div class="field"><label class="label">Email</label><input class="input" type="email" name="email" value="' + esc(u ? u.email : '') + '" /></div></div>' +
-        '<div class="field' + (role === 'ORANG_TUA' ? '' : ' hidden') + '" id="baAnakBox"><label class="label">Tautkan Anak (Siswa)</label><div style="max-height:140px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px;">' + siswaChk + '</div></div>' +
+        '<div class="field' + (role === 'ORANG_TUA' ? '' : ' hidden') + '" id="baAnakBox"><label class="label">Tautkan Anak (Siswa)</label>' +
+          '<input type="search" class="input" id="baAnakSearch" placeholder="Cari nama atau NISN anak..." style="margin-bottom:8px;padding:8px 11px;font-size:12.5px;" />' +
+          '<div style="max-height:170px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px;">' + siswaChk + '</div></div>' +
         '<button type="submit" class="btn btn-primary btn-block">' + (u ? 'Simpan Perubahan' : 'Buat Akun & Sandi') + '</button></form>', 'compact');
   };
 
@@ -748,12 +768,12 @@
 
     // Impor Akun Excel
     if (act === 'ba-akun-dl-template') {
-      var headers = ['peran', 'identifier', 'nama_lengkap', 'no_hp', 'email', 'nis', 'nisn'];
+      var headers = ['peran', 'identifier', 'nama_lengkap', 'no_hp', 'email', 'nis', 'nisn', 'nisn_anak'];
       var sampleRows = [
-        ['SISWA', '0098112233', 'Budi Santoso', '081234567890', 'budi@sekolah.sch.id', '24001', '0098112233'],
-        ['SISWA', '0098112234', 'Siti Rahma', '081234567891', '', '24002', '0098112234'],
-        ['GURU', '198501012010011001', 'Drs. Ahmad Junaedi, M.Pd.', '085211223344', 'ahmad@sekolah.sch.id', '', ''],
-        ['ORANG_TUA', 'OT_BUDI', 'Santoso Wibowo', '081399887766', 'santoso@gmail.com', '', '']
+        ['SISWA', '0098112233', 'Budi Santoso', '081234567890', 'budi@sekolah.sch.id', '24001', '0098112233', ''],
+        ['SISWA', '0098112234', 'Siti Rahma', '081234567891', '', '24002', '0098112234', ''],
+        ['GURU', '198501012010011001', 'Drs. Ahmad Junaedi, M.Pd.', '085211223344', 'ahmad@sekolah.sch.id', '', '', ''],
+        ['ORANG TUA', '081399887766', 'Santoso Wibowo', '081399887766', 'santoso@gmail.com', '', '', '0098112233, 0098112234']
       ];
       if (LMS_EXCEL.downloadXlsx('template-impor-akun.xlsx', 'Template Akun', headers, sampleRows)) {
         toast('Template Excel Akun (.xlsx) berhasil diunduh.');
@@ -944,7 +964,17 @@
   });
 
   /* ==================== FORM SUBMITS ==================== */
-
+document.addEventListener('input', function (e) {
+    if (!e.target || e.target.id !== 'baAnakSearch') return;
+    var q = String(e.target.value || '').trim().toLowerCase();
+    var items = document.querySelectorAll('#baAnakBox .ba-anak-item');
+    items.forEach(function (lbl) {
+      var chk = lbl.querySelector('input[type="checkbox"]');
+      var hay = lbl.getAttribute('data-search') || '';
+      var show = !q || (chk && chk.checked) || hay.indexOf(q) !== -1;
+      lbl.style.display = show ? 'flex' : 'none';
+    });
+  });
   var prevSubmit = M._handleSubmit;
   M._handleSubmit = function (form, state, API) {
     var fid = form.id || '';
