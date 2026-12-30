@@ -957,9 +957,14 @@
       var targetTa = String(fd.get('target_ta_id') || '').trim();
       var autoCreate = fd.get('auto_create_kelas') === 'true';
       var promPayload = { target_ta_id: targetTa, auto_create_kelas: autoCreate, rows: pRows };
-      var promReq = (typeof API.importPromosiRombel === 'function')
-        ? API.importPromosiRombel(promPayload)
-        : API.call('importPromosiRombel', promPayload);
+      var realAPI = window.LMS_API || API;
+      if (!realAPI || (typeof realAPI.importPromosiRombel !== 'function' && typeof realAPI.call !== 'function')) {
+        done();
+        return toast('Fungsi API tidak ditemukan di window.LMS_API. Cek file api.js.');
+      }
+      var promReq = (typeof realAPI.importPromosiRombel === 'function')
+        ? realAPI.importPromosiRombel(promPayload)
+        : realAPI.call('importPromosiRombel', promPayload);
 
       promReq.then(function (r) {
         done();
