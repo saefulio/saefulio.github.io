@@ -35,7 +35,7 @@ window.LMS_API = (function () {
 
   function pickTransport(action) {
     var cfg = window.LMS_CONFIG || {};
-    var mode = String(cfg.BACK_MODE || 'gas').toLowerCase();
+    var mode = String(cfg.BACKEND_MODE || 'gas').toLowerCase();
     if (mode === 'rest' && cfg.API_BASE_URL) return 'rest';
     if (mode === 'hybrid' && cfg.API_BASE_URL && HYBRID_REST_ACTIONS[action]) return 'rest';
     return 'gas';
