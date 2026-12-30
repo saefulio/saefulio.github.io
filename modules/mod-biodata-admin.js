@@ -22,7 +22,7 @@
     if (b) { b.disabled = !!busy; b.classList.toggle('is-loading', !!busy); }
   }
 
-  /* ==================== EXCEL HELPERS (Zero-Preserved & Auto-Repair) ==================== */
+  /* ==================== EXCEL HELPERS (Auto-Repair Zero & Smart Mapping) ==================== */
   var LMS_EXCEL = {
     hasLibrary: function () { 
       return typeof XLSX !== 'undefined' && typeof XLSX.utils !== 'undefined'; 
@@ -32,36 +32,30 @@
       if (this.hasLibrary()) {
         try {
           var wb = XLSX.utils.book_new();
-          var wsData = [headers.map(function (h) { return String(h); })];
 
-          // Pastikan data contoh masuk sebagai teks murni
+          // Pastikan semua data diubah menjadi string eksplisit (teks murni)
+          var wsData = [headers.map(function (h) { return String(h); })];
           rows.forEach(function (r) {
             wsData.push(headers.map(function (_, idx) {
-              return String(r[idx] == null ? '' : r[idx]);
+              var val = r[idx];
+              return (val == null) ? '' : String(val).trim();
             }));
           });
 
           var ws = XLSX.utils.aoa_to_sheet(wsData);
 
-          // 1. KUNCI FORMAT SEMUA SEL SEBAGAI TEKS ('@')
-          // Ini mencegah Excel membuang angka 0 saat admin mengetik data baru di Excel
-          var totalRows = Math.max(rows.length + 150, 250);
-          for (var R = 0; R < totalRows; ++R) {
+          // Kunci semua sel data menjadi tipe string ('s') tanpa membuat baris kosong berlebih
+          for (var R = 0; R < wsData.length; ++R) {
             for (var C = 0; C < headers.length; ++C) {
               var cellRef = XLSX.utils.encode_cell({ c: C, r: R });
-              if (!ws[cellRef]) {
-                ws[cellRef] = { t: 's', v: '', z: '@' };
-              } else {
-                ws[cellRef].t = 's';
-                ws[cellRef].z = '@';
+              if (ws[cellRef]) {
+                ws[cellRef].t = 's'; // Tipe String
+                ws[cellRef].z = '@'; // Format Text
               }
             }
           }
 
-          // Perluas area kerja sheet agar format Text aktif hingga baris bawah
-          ws['!ref'] = XLSX.utils.encode_range({ s: { c: 0, r: 0 }, e: { c: headers.length - 1, r: totalRows } });
-
-          // Lebar kolom otomatis
+          // Lebar kolom otomatis agar teks panjang dan NISN tidak terpotong (###)
           ws['!cols'] = headers.map(function (h, i) {
             var maxL = String(h).length;
             rows.forEach(function (r) {
@@ -76,23 +70,20 @@
           XLSX.writeFile(wb, fn);
           return;
         } catch (err) {
-          console.warn('Gagal buat XLSX, beralih ke CSV terformat...', err);
+          console.warn('Gagal buat XLSX, beralih ke CSV...', err);
         }
       }
 
-      // Fallback CSV jika SheetJS belum terload
       this.downloadCleanCsv(filename.replace(/\.(xlsx|xls)$/i, '.csv'), headers, rows);
     },
 
     downloadCleanCsv: function (filename, headers, rows) {
       function escCell(v) {
-        var str = String(v == null ? '' : v);
-        // Trik Excel: tambahkan ="..." agar angka 0 di depan tetap tampil di CSV
-        if (/^0\d+/.test(str)) return '="' + str + '"';
-        return '"' + str.replace(/"/g, '""') + '"';
+        var str = String(v == null ? '' : v).replace(/"/g, '""');
+        return '"' + str + '"';
       }
       var content = 'sep=,\r\n' +
-        headers.map(function (h) { return '"' + h + '"'; }).join(',') + '\r\n' +
+        headers.map(escCell).join(',') + '\r\n' +
         rows.map(function (r) {
           return headers.map(function (_, i) { return escCell(r[i]); }).join(',');
         }).join('\r\n');
@@ -105,31 +96,58 @@
     },
 
     parseWorkbook: function (file, callback) {
-      function smartRestoreZero(key, val, rowObj) {
+      // Normalisasi nama kolom yang bervariasi dari Excel
+      function normalizeKeyName(k) {
+        var clean = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (clean === 'idlogin' || clean === 'idsiswa' || clean === 'id') return 'identifier';
+        if (clean === 'namasiswa' || clean === 'nama') return 'nama_lengkap';
+        if (clean === 'kelastujuan' || clean === 'kelasbaru' || clean === 'kelas') return 'kelas_tujuan';
+        if (clean === 'nohp' || clean === 'nohportu' || clean === 'nohpsiswa' || clean === 'telepon' || clean === 'wa') return 'no_hp';
+        if (clean === 'noabsen' || clean === 'absen') return 'no_absen';
+        return k.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '');
+      }
+
+      // Pemulihan cerdas angka 0
+      function smartRestoreZero(cleanKey, val, role) {
         if (!val) return '';
         var str = String(val).trim();
 
-        // 1. Auto-Repair No. HP: jika terbaca 8123... (9-13 digit), tambahkan 0 di depan
-        if (key === 'no_hp' || key === 'no_hp_ortu' || key === 'no_hp_siswa') {
-          if (/^8\d{8,12}$/.test(str)) return '0' + str;
+        // Tangani notasi ilmiah dari Excel (misal 1.98E+17 pada NIP / No HP)
+        if (/^[0-9]+(\.[0-9]+)?e\+[0-9]+$/i.test(str)) {
+          try {
+            str = Number(str).toLocaleString('fullwide', { useGrouping: false });
+          } catch (e) {}
         }
 
-        // 2. Auto-Repair NISN (Standar Kemendikbud 10 digit):
-        // Jika angka 0 di depan terpotong (misal 98112233 panjangnya 8 atau 9 digit), pulihkan ke 10 digit
-        if (key === 'nisn') {
-          if (/^\d{8,9}$/.test(str)) {
+        // 1. Pulihkan No. HP jika kehilangan angka 0 di depan (misal: 81234567890 -> 081234567890)
+        if (cleanKey === 'no_hp' || cleanKey === 'no_hp_ortu' || cleanKey === 'no_hp_siswa') {
+          if (/^8\d{8,12}$/.test(str)) return '0' + str;
+          if (/^628\d{8,12}$/.test(str)) return '0' + str.slice(2);
+        }
+
+        // 2. Pulihkan NISN (Standar Kemendikbud 10 digit):
+        // Jika angka 0 di depan hilang sehingga digitnya < 10, tambahkan 0 di depan hingga pas 10 digit
+        if (cleanKey === 'nisn') {
+          if (/^\d{5,9}$/.test(str)) {
             while (str.length < 10) str = '0' + str;
             return str;
           }
         }
 
-        // 3. Auto-Repair Identifier (NISN siswa atau No. HP)
-        if (key === 'identifier') {
+        // 3. Pulihkan Identifier (Bisa NISN Siswa, No. HP Ortu/Guru, atau NIS)
+        if (cleanKey === 'identifier') {
+          // Jika nomor HP
           if (/^8\d{8,12}$/.test(str)) return '0' + str;
-          var role = String(rowObj.peran || '').toUpperCase();
-          if ((role === 'SISWA' || !role) && /^\d{8,9}$/.test(str)) {
-            while (str.length < 10) str = '0' + str;
-            return str;
+          if (/^628\d{8,12}$/.test(str)) return '0' + str.slice(2);
+
+          // Jika NISN Siswa (atau jika kolom peran = SISWA / tidak ditentukan seperti di template rombel)
+          var rUpper = String(role || '').toUpperCase();
+          if (rUpper === 'SISWA' || !rUpper) {
+            // Jika digit angka 6 sampai 9 digit, pulihkan menjadi 10 digit NISN
+            if (/^\d{6,9}$/.test(str)) {
+              while (str.length < 10) str = '0' + str;
+              return str;
+            }
           }
         }
 
@@ -141,20 +159,41 @@
         reader.onload = function (e) {
           try {
             var data = new Uint8Array(e.target.result);
-            // raw: false agar SheetJS membaca teks yang terformat di sel
+            // raw: false agar SheetJS membaca teks yang terformat
             var wb = XLSX.read(data, { type: 'array', cellText: true, cellDates: false });
             var ws = wb.Sheets[wb.SheetNames[0]];
             var json = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
 
-            var normalized = json.map(function (row) {
-              var o = {};
-              Object.keys(row).forEach(function (k) {
-                var cleanKey = k.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '');
-                var rawVal = typeof row[k] === 'string' ? row[k].trim() : String(row[k]);
-                o[cleanKey] = smartRestoreZero(cleanKey, rawVal, row);
+            // 1. Filter baris kosong terlebih dahulu
+            var validRows = json.filter(function (row) {
+              return Object.keys(row).some(function (k) {
+                return String(row[k] || '').trim() !== '';
               });
+            });
+
+            // 2. Petakan kolom dan pulihkan angka nol
+            var normalized = validRows.map(function (row) {
+              var o = {};
+              var detectedRole = '';
+
+              // Deteksi peran lebih awal jika ada
+              Object.keys(row).forEach(function (k) {
+                if (normalizeKeyName(k) === 'peran') detectedRole = String(row[k] || '').trim();
+              });
+
+              Object.keys(row).forEach(function (k) {
+                var cleanKey = normalizeKeyName(k);
+                var rawVal = typeof row[k] === 'string' ? row[k].trim() : String(row[k]);
+                o[cleanKey] = smartRestoreZero(cleanKey, rawVal, detectedRole);
+              });
+
+              // Dukungan silang: pastikan nama_siswa dan nama_lengkap tersinkron
+              if (o.nama_siswa && !o.nama_lengkap) o.nama_lengkap = o.nama_siswa;
+              if (o.nama_lengkap && !o.nama_siswa) o.nama_siswa = o.nama_lengkap;
+
               return o;
             });
+
             callback(null, normalized);
           } catch (err) {
             callback(err);
@@ -165,13 +204,21 @@
       } else {
         var txtReader = new FileReader();
         txtReader.onload = function (e) {
-          var rows = parseCsvRows(e.target.result).map(function (row) {
-            var o = {};
-            Object.keys(row).forEach(function (k) {
-              o[k] = smartRestoreZero(k, row[k], row);
+          var rows = parseCsvRows(e.target.result)
+            .filter(function (r) {
+              return Object.keys(r).some(function (k) { return String(r[k] || '').trim() !== ''; });
+            })
+            .map(function (row) {
+              var o = {};
+              var detectedRole = row.peran || '';
+              Object.keys(row).forEach(function (k) {
+                var cleanKey = normalizeKeyName(k);
+                o[cleanKey] = smartRestoreZero(cleanKey, row[k], detectedRole);
+              });
+              if (o.nama_siswa && !o.nama_lengkap) o.nama_lengkap = o.nama_siswa;
+              if (o.nama_lengkap && !o.nama_siswa) o.nama_siswa = o.nama_lengkap;
+              return o;
             });
-            return o;
-          });
           callback(null, rows);
         };
         txtReader.onerror = function (e) { callback(e); };
