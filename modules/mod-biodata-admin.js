@@ -570,14 +570,14 @@
         (ms.akun.error ? alertBox('error', ms.akun.error) : '') +
         '<div class="card" style="margin-bottom:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:end;">' +
           '<div style="flex:1;min-width:180px;"><label class="label">Cari Nama / ID</label><input type="search" class="input" id="baAkunSearch" value="' + esc(ms.akun.search) + '" /></div>' +
-          '<div style="min-width:130px;"><label class="label">Peran</label><select class="input" id="baAkunPeran"><option value="">Semua</option><option value="ADMIN"' + (ms.akun.peran === 'ADMIN' ? ' selected' : '') + '>ADMIN</option><option value="GURU"' + (ms.akun.peran === 'GURU' ? ' selected' : '') + '>GURU</option><option value="SISWA"' + (ms.akun.peran === 'SISWA' ? ' selected' : '') + '>SISWA</option><option value="ORANG_TUA"' + (ms.akun.peran === 'ORANG_TUA' ? ' selected' : '') + '>ORANG_TUA</option></select></div>' +
+          '<div style="min-width:130px;"><label class="label">Peran</label><select class="input" id="baAkunPeran"><option value="">Semua</option><option value="ADMIN"' + (ms.akun.peran === 'ADMIN' ? ' selected' : '') + '>ADMIN</option><option value="GURU"' + (ms.akun.peran === 'GURU' ? ' selected' : '') + '>GURU</option><option value="SISWA"' + (ms.akun.peran === 'SISWA' ? ' selected' : '') + '>SISWA</option><option value="ORANG_TUA"' + (ms.akun.peran === 'ORANG_TUA' ? ' selected' : '') + '>ORANG TUA</option></select></div>' +
           '<div style="min-width:130px;"><label class="label">Status</label><select class="input" id="baAkunStatus"><option value="">Semua</option><option value="AKTIF"' + (ms.akun.status === 'AKTIF' ? ' selected' : '') + '>AKTIF</option><option value="NONAKTIF"' + (ms.akun.status === 'NONAKTIF' ? ' selected' : '') + '>NONAKTIF</option></select></div>' +
           '<button type="button" class="btn btn-soft btn-sm" data-action="ba-akun-filter">Terapkan</button></div>' +
         '<div class="table-wrap"><table class="data-table"><thead><tr><th>Nama &amp; ID</th><th>Peran</th><th>Kontak</th><th>Status</th><th style="text-align:right;">Aksi</th></tr></thead><tbody>' +
         (items.length ? items.map(function (u) {
           var locked = u.terkunci_hingga && new Date(u.terkunci_hingga).getTime() > Date.now();
           var anakInf = (u.peran === 'ORANG_TUA' && Array.isArray(u.anak_ids)) ? (' &bull; ' + u.anak_ids.length + ' anak') : '';
-          return '<tr><td><strong>' + esc(u.nama_lengkap) + '</strong><div style="font-size:11px;color:var(--text-muted);"><code>' + esc(u.identifier) + '</code> &bull; ' + esc(u.id) + anakInf + '</div></td><td>' + statusBadge(u.peran) + '</td><td>' + esc(u.no_hp || '-') + '<div style="font-size:11px;color:var(--text-muted);">' + esc(u.email || '') + '</div></td><td>' + statusBadge(u.status_akun) + (locked ? ' <span class="badge b-amber">Terkunci</span>' : '') + '</td><td style="text-align:right;white-space:nowrap;"><div style="display:inline-flex;gap:4px;flex-wrap:wrap;">' +
+          return '<tr><td><strong>' + esc(u.nama_lengkap) + '</strong><div style="font-size:11px;color:var(--text-muted);"><code>' + esc(u.identifier) + '</code> &bull; ' + esc(u.id) + anakInf + '</div></td><td>' + statusBadge(roleLabel(u.peran)) + '</td><td>' + esc(u.no_hp || '-') + '<div style="font-size:11px;color:var(--text-muted);">' + esc(u.email || '') + '</div></td><td>' + statusBadge(u.status_akun) + (locked ? ' <span class="badge b-amber">Terkunci</span>' : '') + '</td><td style="text-align:right;white-space:nowrap;"><div style="display:inline-flex;gap:4px;flex-wrap:wrap;">' +
             '<button type="button" class="btn btn-outline btn-xs" data-action="ba-akun-edit" data-id="' + esc(u.id) + '">Edit</button>' +
             '<button type="button" class="btn btn-soft btn-xs" data-action="ba-akun-reset" data-id="' + esc(u.id) + '" data-nama="' + esc(u.nama_lengkap) + '">Reset</button>' +
             (locked ? '<button type="button" class="btn btn-amber btn-xs" data-action="ba-akun-unlock" data-id="' + esc(u.id) + '">Buka Kunci</button>' : '') +
@@ -731,7 +731,7 @@
     var creds = m.credentials || [], errs = m.errors || [];
     return modalShell('Hasil Impor Akun (' + creds.length + ' Berhasil, ' + errs.length + ' Gagal)',
       alertBox('warn', 'Segera unduh file Kredensial di bawah ini sebelum menutup modal! Sandi sementara hanya ditampilkan satu kali.') +
-      (creds.length ? '<button type="button" class="btn btn-emerald btn-block" style="margin-bottom:12px;" data-action="ba-import-dl">Unduh Kredensial (Excel .xlsx)</button><div class="table-wrap" style="max-height:260px;overflow-y:auto;margin-bottom:12px;"><table class="data-table"><thead><tr><th>Peran</th><th>Nama</th><th>ID Login</th><th>Sandi Sementara</th></tr></thead><tbody>' + creds.map(function (c) { return '<tr><td>' + esc(c.peran) + '</td><td>' + esc(c.nama_lengkap) + '</td><td><code>' + esc(c.identifier) + '</code></td><td><code>' + esc(c.temp_password) + '</code></td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+      (creds.length ? '<button type="button" class="btn btn-emerald btn-block" style="margin-bottom:12px;" data-action="ba-import-dl">Unduh Kredensial (Excel .xlsx)</button><div class="table-wrap" style="max-height:260px;overflow-y:auto;margin-bottom:12px;"><table class="data-table"><thead><tr><th>Peran</th><th>Nama</th><th>ID Login</th><th>Sandi Sementara</th></tr></thead><tbody>' + creds.map(function (c) { return '<tr><td>' + esc(roleLabel(c.peran)) + '</td><td>' + esc(c.nama_lengkap) + '</td><td><code>' + esc(c.identifier) + '</code></td><td><code>' + esc(c.temp_password) + '</code></td></tr>'; }).join('') + '</tbody></table></div>' : '') +
       (errs.length ? '<div class="alert-box is-error"><div><strong>Baris Gagal (' + errs.length + '):</strong><ul style="margin:6px 0 0 16px;padding:0;line-height:1.5;">' + errs.map(function (e) { return '<li>Baris ' + esc(e.row) + ' (' + esc(e.identifier || '-') + '): ' + esc(e.reason) + '</li>'; }).join('') + '</ul></div></div>' : ''), 'wide');
   };
 
@@ -910,7 +910,6 @@
       var bs = document.getElementById('baBioSearch'), bst = document.getElementById('baBioStatus'), bk = document.getElementById('baBioKelas');
       if (bs) ms.bio.search = bs.value.trim(); if (bst) ms.bio.status = bst.value; if (bk) ms.bio.kelasId = bk.value;
       if (ms.bio.loaded) { applyBioFilter(); rerender(true); } else loadBiodataList(state, API, true);
-    }
     } else if (act === 'ba-bio-export') {
       var items = (ms.bio.data && ms.bio.data.items) || [];
       if (!items.length) return toast('Tidak ada data.');
@@ -923,7 +922,6 @@
       var as = document.getElementById('baAkunSearch'), ap = document.getElementById('baAkunPeran'), ast = document.getElementById('baAkunStatus');
       if (as) ms.akun.search = as.value.trim(); if (ap) ms.akun.peran = ap.value; if (ast) ms.akun.status = ast.value;
       if (ms.akun.loaded) { applyAkunFilter(); rerender(true); } else loadAccounts(state, API, true);
-    }
     } else if (act === 'ba-akun-new') { openModal({ kind: 'ba_akun_form', user: null }); }
     else if (act === 'ba-akun-edit') {
       var u = ms.akun.items.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
@@ -988,7 +986,8 @@
   document.addEventListener('change', function (e) {
     if (e.target && e.target.id === 'baMasterTaSel') {
       ms.master.selectedTaId = e.target.value;
-      loadMaster(core().state, core().API, e.target.value);
+      loadMaster(core().state, core().API, e.target.value, true);
+    }
     } else if (e.target && e.target.id === 'baAkunRoleSel') {
       var box = document.getElementById('baAnakBox');
       if (box) box.classList.toggle('hidden', e.target.value !== 'ORANG_TUA');
