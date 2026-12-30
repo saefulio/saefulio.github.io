@@ -29,59 +29,92 @@
     },
 
     downloadXlsx: function (filename, sheetName, headers, rows) {
-      if (this.hasLibrary()) {
+      var fn = filename.replace(/\.(xls|csv)$/i, '') + '.xlsx';
+
+      // 1. PRIORITAS UTAMA: ExcelJS (Benar-benar menulis format kolom Text '@' asli di Excel)
+      if (typeof ExcelJS !== 'undefined' && typeof ExcelJS.Workbook === 'function') {
         try {
-          var wb = XLSX.utils.book_new();
-          var ws = {};
+          var wb = new ExcelJS.Workbook();
+          var ws = wb.addWorksheet((sheetName || 'Template').slice(0, 31));
 
-          // 1. Tulis Header
-          for (var C = 0; C < headers.length; ++C) {
-            var hRef = XLSX.utils.encode_cell({ c: C, r: 0 });
-            ws[hRef] = { t: 's', v: String(headers[C]) };
-          }
-
-          // 2. Tulis Data Contoh
-          for (var R = 0; R < rows.length; ++R) {
-            for (var C2 = 0; C2 < headers.length; ++C2) {
-              var val = rows[R][C2];
-              var dRef = XLSX.utils.encode_cell({ c: C2, r: R + 1 });
-              ws[dRef] = { t: 's', v: val == null ? '' : String(val) };
-            }
-          }
-
-          // 3. CETAK SEL KOSONG HINGGA 500 BARIS SEBAGAI TEKS MURNI
-          // Ini yang membuat Anda BISA LANGSUNG KETIK angka 0 di Excel tanpa hilang
-          var maxRows = Math.max(rows.length + 1, 500);
-          for (var rEmpty = rows.length + 1; rEmpty < maxRows; ++rEmpty) {
-            for (var cEmpty = 0; cEmpty < headers.length; ++cEmpty) {
-              var eRef = XLSX.utils.encode_cell({ c: cEmpty, r: rEmpty });
-              ws[eRef] = { t: 's', v: '' }; // Format teks murni kosong
-            }
-          }
-
-          // Kunci jangkauan worksheet
-          ws['!ref'] = XLSX.utils.encode_range({ s: { c: 0, r: 0 }, e: { c: headers.length - 1, r: maxRows - 1 } });
-
-          // Format lebar kolom
-          ws['!cols'] = headers.map(function (h, i) {
-            var maxL = String(h).length;
+          // Kunci seluruh kolom (baris 1 s/d bawah) sebagai Text ('@'), kecuali no_absen
+          ws.columns = headers.map(function (h, i) {
+            var headerText = String(h);
+            var isNumCol = (headerText.toLowerCase() === 'no_absen');
+            var maxL = headerText.length;
             rows.forEach(function (r) {
               var l = String(r[i] != null ? r[i] : '').length;
               if (l > maxL) maxL = l;
             });
-            return { wch: Math.min(Math.max(maxL + 6, 16), 40) };
+            return {
+              header: headerText,
+              key: 'col_' + i,
+              width: Math.min(Math.max(maxL + 6, 16), 40),
+              style: { numFmt: isNumCol ? '0' : '@' }
+            };
           });
 
-          XLSX.utils.book_append_sheet(wb, ws, (sheetName || 'Template').slice(0, 31));
-          var fn = filename.replace(/\.(xls|csv)$/i, '') + '.xlsx';
-          XLSX.writeFile(wb, fn);
-          return;
+          // Styling header agar rapi + freeze baris 1
+          var headerRow = ws.getRow(1);
+          headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+          headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D5EF0' } };
+          headerRow.alignment = { vertical: 'middle', horizontal: 'left' };
+          headerRow.height = 24;
+          ws.views = [{ state: 'frozen', ySplit: 1 }];
+
+          // Tulis data contoh
+          rows.forEach(function (r) {
+            var obj = {};
+            headers.forEach(function (h, idx) {
+              var isNumCol = (String(h).toLowerCase() === 'no_absen');
+              var v = r[idx];
+              obj['col_' + idx] = isNumCol ? (Number(v) || '') : (v == null ? '' : String(v));
+            });
+            var row = ws.addRow(obj);
+            headers.forEach(function (h, idx) {
+              row.getCell(idx + 1).numFmt = (String(h).toLowerCase() === 'no_absen') ? '0' : '@';
+            });
+          });
+
+          wb.xlsx.writeBuffer().then(function (buffer) {
+            var blob = new Blob([buffer], {
+              type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = fn;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          }).catch(function (err) {
+            toast('Gagal membuat template Excel: ' + ((err && err.message) || err));
+          });
+          return true;
         } catch (err) {
-          console.warn('Gagal buat XLSX, beralih ke CSV...', err);
+          console.warn('ExcelJS error:', err);
         }
       }
 
-      this.downloadCleanCsv(filename.replace(/\.(xlsx|xls)$/i, '.csv'), headers, rows);
+      // 2. Fallback kalau ExcelJS belum termuat (supaya langsung ketahuan, bukan diam-diam)
+      toast('ExcelJS belum termuat! Pastikan script CDN ada di index.html lalu tekan Ctrl+F5.');
+      if (this.hasLibrary()) {
+        try {
+          var wb2 = XLSX.utils.book_new();
+          var aoa = [headers.map(String)].concat(rows.map(function (r) {
+            return headers.map(function (_, idx) { return r[idx] == null ? '' : String(r[idx]); });
+          }));
+          var ws2 = XLSX.utils.aoa_to_sheet(aoa);
+          XLSX.utils.book_append_sheet(wb2, ws2, (sheetName || 'Template').slice(0, 31));
+          XLSX.writeFile(wb2, fn);
+        } catch (err2) {
+          this.downloadCleanCsv(filename.replace(/\.(xlsx|xls)$/i, '.csv'), headers, rows);
+        }
+      } else {
+        this.downloadCleanCsv(filename.replace(/\.(xlsx|xls)$/i, '.csv'), headers, rows);
+      }
+      return false;
     },
 
     downloadCleanCsv: function (filename, headers, rows) {
@@ -610,9 +643,9 @@
         ['GURU', '198501012010011001', 'Drs. Ahmad Junaedi, M.Pd.', '085211223344', 'ahmad@sekolah.sch.id', '', ''],
         ['ORANG_TUA', 'OT_BUDI', 'Santoso Wibowo', '081399887766', 'santoso@gmail.com', '', '']
       ];
-      LMS_EXCEL.downloadXlsx('template-impor-akun.xlsx', 'Template Akun', headers, sampleRows);
-      toast('Template Excel Akun berhasil diunduh.');
-    }
+      if (LMS_EXCEL.downloadXlsx('template-impor-akun.xlsx', 'Template Akun', headers, sampleRows)) {
+        toast('Template Excel Akun (.xlsx) berhasil diunduh.');
+      }
 
     // Impor Naik Kelas & Rombel Excel
     else if (act === 'ba-promote-dl-template') {
@@ -622,9 +655,9 @@
         ['0098112234', 'Siti Rahma', '8A', '8', 2],
         ['24003', 'Rian Hidayat', '8B', '8', 1]
       ];
-      LMS_EXCEL.downloadXlsx('template-naik-kelas-rombel.xlsx', 'Naik Kelas', pHeaders, pSample);
-      toast('Template Naik Kelas & Rombel berhasil diunduh.');
-    }
+      if (LMS_EXCEL.downloadXlsx('template-naik-kelas-rombel.xlsx', 'Naik Kelas', pHeaders, pSample)) {
+        toast('Template Naik Kelas & Rombel (.xlsx) berhasil diunduh.');
+      }
       
     // CRUD & Filter Biasa
     else if (act === 'ba-bio-refresh' || act === 'ba-bio-filter') {
