@@ -106,7 +106,7 @@ window.LMS_API = (function () {
     var cfg = window.LMS_CONFIG || {};
     var isRead = !!CACHEABLE_READS[action] && !opts.noCache;
     var reqKey = action + '|' + JSON.stringify(payload || {});
-    var ttl = Number(cfg.READ_CACHE_TTL_MS) || 25000;
+    var ttl = Number(cfg.READ_CACHE_TTL_MS) || 180000;
 
     if (isRead && _readCache[reqKey] && (Date.now() - _readCache[reqKey].t < ttl)) {
       return Promise.resolve(_readCache[reqKey].data);
@@ -159,7 +159,7 @@ window.LMS_API = (function () {
     getBiodataList: function (f) { return call('getBiodataList', f || {}); },
     getBiodata: function (id) { return call('getBiodata', { siswa_id: id }); },
     updateBiodata: function (id, fields, taId) { return call('updateBiodata', { siswa_id: id, fields: fields, tahun_ajaran_id: taId || '' }); },
-    listAccounts: function (f) { return call('listAccounts', f || {}, { noCache: true }); },
+    listAccounts: function (f) { return call('listAccounts', f || {}); },
     createAccount: function (d) { return call('createAccount', d || {}); },
     importAccounts: function (rows) { return call('importAccounts', { rows: rows || [] }); },
     updateAccount: function (d) { return call('updateAccount', d || {}); },
