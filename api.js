@@ -4,6 +4,8 @@
 window.LMS_API = (function () {
   'use strict';
 
+  var TOKEN_KEY = 'lms_smpn1_session_token';
+  var _inFlight = {}; // <-- TAMBAHKAN BARIS INI
   var CACHE_KEY = 'lms_read_cache_v1';
   var _readCache = {};
 
