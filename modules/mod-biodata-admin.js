@@ -956,14 +956,24 @@
       if (!pRows.length) { done(); return toast('Pilih file Excel terlebih dahulu.'); }
       var targetTa = String(fd.get('target_ta_id') || '').trim();
       var autoCreate = fd.get('auto_create_kelas') === 'true';
+      var promPayload = { target_ta_id: targetTa, auto_create_kelas: autoCreate, rows: pRows };
+      var promReq = (typeof API.importPromosiRombel === 'function')
+        ? API.importPromosiRombel(promPayload)
+        : API.call('importPromosiRombel', promPayload);
 
-      API.importPromosiRombel({ target_ta_id: targetTa, auto_create_kelas: autoCreate, rows: pRows }).then(function (r) {
+      promReq.then(function (r) {
         done();
         if (r && r.ok) {
           loadMaster(state, API, targetTa);
           openModal({ kind: 'ba_promote_result', processed: r.processed, kelas_baru: r.kelas_baru, errors: r.errors });
         } else {
-          toast((r && r.message) || 'Gagal memproses kenaikan kelas.');
+          var pPrevErr = document.getElementById('baPromoteFilePreview');
+          var errMsg = (r && ((r.code ? '[' + r.code + '] ' : '') + (r.message || 'Gagal memproses kenaikan kelas.'))) || 'Gagal memproses kenaikan kelas.';
+          if (pPrevErr) {
+            pPrevErr.style.display = 'block';
+            pPrevErr.innerHTML = alertBox('error', errMsg);
+          }
+          toast(errMsg);
         }
       });
     } else if (fid === 'baBioStaffForm' || fid === 'baBioAnakForm') {
