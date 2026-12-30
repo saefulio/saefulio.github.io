@@ -22,20 +22,19 @@
     if (b) { b.disabled = !!busy; b.classList.toggle('is-loading', !!busy); }
   }
 
-  /* ==================== EXCEL HELPERS (SheetJS Integration) ==================== */
-  /* ==================== EXCEL HELPERS (Multi-Column Native) ==================== */
-  /* ==================== EXCEL HELPERS (Anti-Corrupt & Multi-Column) ==================== */
+  /* ==================== EXCEL HELPERS (Zero-Preserved & Auto-Repair) ==================== */
   var LMS_EXCEL = {
     hasLibrary: function () { 
       return typeof XLSX !== 'undefined' && typeof XLSX.utils !== 'undefined'; 
     },
 
     downloadXlsx: function (filename, sheetName, headers, rows) {
-      // 1. Jika SheetJS aktif: Buat .xlsx asli (Binary ZIP)
       if (this.hasLibrary()) {
         try {
           var wb = XLSX.utils.book_new();
           var wsData = [headers.map(function (h) { return String(h); })];
+
+          // Pastikan data contoh masuk sebagai teks murni
           rows.forEach(function (r) {
             wsData.push(headers.map(function (_, idx) {
               return String(r[idx] == null ? '' : r[idx]);
@@ -43,13 +42,33 @@
           });
 
           var ws = XLSX.utils.aoa_to_sheet(wsData);
+
+          // 1. KUNCI FORMAT SEMUA SEL SEBAGAI TEKS ('@')
+          // Ini mencegah Excel membuang angka 0 saat admin mengetik data baru di Excel
+          var totalRows = Math.max(rows.length + 150, 250);
+          for (var R = 0; R < totalRows; ++R) {
+            for (var C = 0; C < headers.length; ++C) {
+              var cellRef = XLSX.utils.encode_cell({ c: C, r: R });
+              if (!ws[cellRef]) {
+                ws[cellRef] = { t: 's', v: '', z: '@' };
+              } else {
+                ws[cellRef].t = 's';
+                ws[cellRef].z = '@';
+              }
+            }
+          }
+
+          // Perluas area kerja sheet agar format Text aktif hingga baris bawah
+          ws['!ref'] = XLSX.utils.encode_range({ s: { c: 0, r: 0 }, e: { c: headers.length - 1, r: totalRows } });
+
+          // Lebar kolom otomatis
           ws['!cols'] = headers.map(function (h, i) {
             var maxL = String(h).length;
             rows.forEach(function (r) {
               var l = String(r[i] != null ? r[i] : '').length;
               if (l > maxL) maxL = l;
             });
-            return { wch: Math.min(Math.max(maxL + 5, 14), 40) };
+            return { wch: Math.min(Math.max(maxL + 6, 16), 40) };
           });
 
           XLSX.utils.book_append_sheet(wb, ws, (sheetName || 'Template').slice(0, 31));
@@ -57,55 +76,82 @@
           XLSX.writeFile(wb, fn);
           return;
         } catch (err) {
-          console.warn('Gagal memproses XLSX, beralih ke CSV terpisah kolom...', err);
+          console.warn('Gagal buat XLSX, beralih ke CSV terformat...', err);
         }
       }
 
-      // 2. FALLBACK RESMI EXCEL: CSV dengan direktif "sep=," di baris pertama.
-      // Ini memaksa Excel Windows (format regional Indonesia sekalipun)
-      // memecah data ke Kolom A, B, C, D tanpa peringatan corrupt.
+      // Fallback CSV jika SheetJS belum terload
       this.downloadCleanCsv(filename.replace(/\.(xlsx|xls)$/i, '.csv'), headers, rows);
     },
 
     downloadCleanCsv: function (filename, headers, rows) {
       function escCell(v) {
-        var str = String(v == null ? '' : v).replace(/"/g, '""');
-        return '"' + str + '"';
+        var str = String(v == null ? '' : v);
+        // Trik Excel: tambahkan ="..." agar angka 0 di depan tetap tampil di CSV
+        if (/^0\d+/.test(str)) return '="' + str + '"';
+        return '"' + str.replace(/"/g, '""') + '"';
       }
-      // "sep=," adalah standar Microsoft Excel agar otomatis terpisah per kolom
       var content = 'sep=,\r\n' +
-        headers.map(escCell).join(',') + '\r\n' +
+        headers.map(function (h) { return '"' + h + '"'; }).join(',') + '\r\n' +
         rows.map(function (r) {
-          return headers.map(function (_, i) {
-            return escCell(r[i]);
-          }).join(',');
+          return headers.map(function (_, i) { return escCell(r[i]); }).join(',');
         }).join('\r\n');
 
       var blob = new Blob(['\uFEFF' + content], { type: 'text/csv;charset=utf-8;' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     },
 
     parseWorkbook: function (file, callback) {
+      function smartRestoreZero(key, val, rowObj) {
+        if (!val) return '';
+        var str = String(val).trim();
+
+        // 1. Auto-Repair No. HP: jika terbaca 8123... (9-13 digit), tambahkan 0 di depan
+        if (key === 'no_hp' || key === 'no_hp_ortu' || key === 'no_hp_siswa') {
+          if (/^8\d{8,12}$/.test(str)) return '0' + str;
+        }
+
+        // 2. Auto-Repair NISN (Standar Kemendikbud 10 digit):
+        // Jika angka 0 di depan terpotong (misal 98112233 panjangnya 8 atau 9 digit), pulihkan ke 10 digit
+        if (key === 'nisn') {
+          if (/^\d{8,9}$/.test(str)) {
+            while (str.length < 10) str = '0' + str;
+            return str;
+          }
+        }
+
+        // 3. Auto-Repair Identifier (NISN siswa atau No. HP)
+        if (key === 'identifier') {
+          if (/^8\d{8,12}$/.test(str)) return '0' + str;
+          var role = String(rowObj.peran || '').toUpperCase();
+          if ((role === 'SISWA' || !role) && /^\d{8,9}$/.test(str)) {
+            while (str.length < 10) str = '0' + str;
+            return str;
+          }
+        }
+
+        return str;
+      }
+
       if (this.hasLibrary()) {
         var reader = new FileReader();
         reader.onload = function (e) {
           try {
             var data = new Uint8Array(e.target.result);
-            var wb = XLSX.read(data, { type: 'array' });
+            // raw: false agar SheetJS membaca teks yang terformat di sel
+            var wb = XLSX.read(data, { type: 'array', cellText: true, cellDates: false });
             var ws = wb.Sheets[wb.SheetNames[0]];
             var json = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+
             var normalized = json.map(function (row) {
               var o = {};
               Object.keys(row).forEach(function (k) {
                 var cleanKey = k.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '');
-                o[cleanKey] = typeof row[k] === 'string' ? row[k].trim() : String(row[k]);
+                var rawVal = typeof row[k] === 'string' ? row[k].trim() : String(row[k]);
+                o[cleanKey] = smartRestoreZero(cleanKey, rawVal, row);
               });
               return o;
             });
@@ -117,10 +163,15 @@
         reader.onerror = function (e) { callback(e); };
         reader.readAsArrayBuffer(file);
       } else {
-        // Fallback baca CSV sederhana jika pustaka belum termuat
         var txtReader = new FileReader();
         txtReader.onload = function (e) {
-          var rows = parseCsvRows(e.target.result);
+          var rows = parseCsvRows(e.target.result).map(function (row) {
+            var o = {};
+            Object.keys(row).forEach(function (k) {
+              o[k] = smartRestoreZero(k, row[k], row);
+            });
+            return o;
+          });
           callback(null, rows);
         };
         txtReader.onerror = function (e) { callback(e); };
