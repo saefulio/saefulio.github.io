@@ -4,14 +4,13 @@
 window.LMS_API = (function () {
   'use strict';
 
-  var TOKEN_KEY = 'lms_smpn1_session_token';
-  var _inFlight = {};
+  var CACHE_KEY = 'lms_read_cache_v1';
   var _readCache = {};
 
   var CACHEABLE_READS = {
     me: true, getSettings: true, getMasterOverview: true,
     listPrograms: true, getTabunganDashboard: true, getProgramDashboard: true,
-    getBiodataList: true, getMyFinance: true, getExamList: true,
+    getBiodataList: true, listAccounts: true, getMyFinance: true, getExamList: true,
     getAttendance: true, getAcademicOverview: true, getMyGrades: true,
     getMessages: true, getNotifications: true, listModulAjar: true
   };
@@ -30,8 +29,33 @@ window.LMS_API = (function () {
       else window.sessionStorage.removeItem(TOKEN_KEY);
     } catch (e) {}
   }
+  function loadReadCache() {
+    try {
+      if (!getToken()) { window.sessionStorage.removeItem(CACHE_KEY); return; }
+      var raw = window.sessionStorage.getItem(CACHE_KEY);
+      if (raw) _readCache = JSON.parse(raw) || {};
+    } catch (e) { _readCache = {}; }
+  }
+  function persistReadCache() {
+    try {
+      var s = JSON.stringify(_readCache);
+      if (s.length < 1500000) window.sessionStorage.setItem(CACHE_KEY, s);
+    } catch (e) {}
+  }
   function clearToken() { setToken(''); clearReadCache(); }
-  function clearReadCache() { _readCache = {}; }
+  function clearReadCache() {
+    _readCache = {};
+    try { window.sessionStorage.removeItem(CACHE_KEY); } catch (e) {}
+  }
+  function getCached(action, payload, maxAgeMs) {
+    if (!CACHEABLE_READS[action] || !getToken()) return null;
+    var reqKey = action + '|' + JSON.stringify(payload || {});
+    var hit = _readCache[reqKey];
+    if (!hit) return null;
+    var limit = maxAgeMs || 900000; // 15 menit window stale-while-revalidate
+    return (Date.now() - hit.t < limit) ? hit.data : null;
+  }
+  loadReadCache();
 
   function pickTransport(action) {
     var cfg = window.LMS_CONFIG || {};
@@ -106,7 +130,7 @@ window.LMS_API = (function () {
     var cfg = window.LMS_CONFIG || {};
     var isRead = !!CACHEABLE_READS[action] && !opts.noCache;
     var reqKey = action + '|' + JSON.stringify(payload || {});
-    var ttl = Number(cfg.READ_CACHE_TTL_MS) || 180000;
+    var ttl = Number(cfg.READ_CACHE_TTL_MS) || 180000; // 3 menit fresh
 
     if (isRead && _readCache[reqKey] && (Date.now() - _readCache[reqKey].t < ttl)) {
       return Promise.resolve(_readCache[reqKey].data);
@@ -125,8 +149,12 @@ window.LMS_API = (function () {
           return delay(waitMs).then(execWithRetry);
         }
         if (res && res.ok !== false) {
-          if (isRead) _readCache[reqKey] = { t: Date.now(), data: res };
-          else clearReadCache();
+          if (isRead) {
+            _readCache[reqKey] = { t: Date.now(), data: res };
+            persistReadCache();
+          } else {
+            clearReadCache();
+          }
         }
         return res;
       });
@@ -138,7 +166,7 @@ window.LMS_API = (function () {
   }
 
   return {
-    getToken: getToken, setToken: setToken, clearToken: clearToken, clearReadCache: clearReadCache, call: call,
+    getToken: getToken, setToken: setToken, clearToken: clearToken, clearReadCache: clearReadCache, getCached: getCached, call: call,
     health: function () { return call('health', {}, { skipAuth: true, noCache: true }); },
     login: function (id, pw) {
       return call('login', { identifier: id, password: pw }, { skipAuth: true, noCache: true })
