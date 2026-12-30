@@ -1,5 +1,5 @@
 /**
- * mod-akademik-pesan.js — Absensi & Izin, Materi/Tugas/Nilai, Pesan & Asisten Gemini Per-Guru (v8.3)
+ * mod-akademik-pesan.js — Absensi & Izin, Materi & Tugas (Terpisah), Nilai, Pesan & Asisten Gemini (v8.4)
  */
 (function () {
   'use strict';
@@ -16,7 +16,7 @@
   function openModal(o) { core().state.modal = o; if (typeof core().renderModal === 'function') core().renderModal(); }
   function closeModal() { if (typeof core().closeModalAnimated === 'function') core().closeModalAnimated(); }
   function lockSubmit(form, busy) { var b = form && form.querySelector('button[type="submit"]'); if (b) { b.disabled = !!busy; b.classList.toggle('is-loading', !!busy); } }
-  function alertBox(k, m) { return '<div class="alert-box is-' + k + '" style="margin-bottom:12px;"><div>' + esc(m) + '</div></div>'; }
+  function alertBox(k, m) { var cls = k === 'success' ? 'ok' : k; return '<div class="alert-box is-' + cls + '" style="margin-bottom:12px;"><div>' + esc(m) + '</div></div>'; }
   function badge(t, c) { return '<span class="badge ' + c + '">' + esc(t) + '</span>'; }
   function modalShell(title, body, w) {
     return '<div class="modal-root" data-backdrop="1"><div class="modal-sheet ' + (w || '') + '"><div class="sheet-handle-zone"><div class="sheet-handle"></div></div>' +
@@ -88,6 +88,14 @@
       rerender(true);
     });
   }
+  function ensureMateriOptions(state, API) {
+    var hasAkOpts = ap.ak.data && Array.isArray(ap.ak.data.kelas_options) && ap.ak.data.kelas_options.length;
+    var hasAbsOpts = ap.abs.data && Array.isArray(ap.abs.data.kelas_options) && ap.abs.data.kelas_options.length;
+    if (!hasAkOpts && !hasAbsOpts && !ap.abs.loading) {
+      var role = (state.auth && state.auth.user && state.auth.user.peran) ? String(state.auth.user.peran).toUpperCase() : '';
+      loadAttendance(state, API, role === 'ADMIN' ? 'HARIAN' : 'MAPEL');
+    }
+  }
   function loadGrades(state, API) {
     var anak = typeof core().getActiveAnak === 'function' ? core().getActiveAnak() : null;
     var sid = anak ? (anak.id || anak.siswa_id || '') : '';
@@ -123,7 +131,7 @@
     }
   }
 
-  /* ==================== STAFF: ABSENSI, IZIN & MATERI/TUGAS ==================== */
+  /* ==================== STAFF: ABSENSI & IZIN ==================== */
   function renderAttendanceView(state, API, defaultMode) {
     if (!ap.abs.loaded && !ap.abs.loading && !ap.abs.error) setTimeout(function () { loadAttendance(state, API, defaultMode); }, 0);
     var d = ap.abs.data || {}, kOpts = d.kelas_options || [], mOpts = d.mapel_options || [], students = d.students || [], surat = d.surat_masuk || [];
@@ -157,16 +165,8 @@
   }
   M.absen_harian = { onEnter: function (s, A) { loadAttendance(s, A, 'HARIAN'); }, render: function (s, A) { return renderAttendanceView(s, A, 'HARIAN'); } };
   M.absensi = { onEnter: function (s, A) { loadAttendance(s, A, s.auth.user.peran === 'ADMIN' ? 'HARIAN' : 'MAPEL'); }, render: function (s, A) { return renderAttendanceView(s, A, s.auth.user.peran === 'ADMIN' ? 'HARIAN' : 'MAPEL'); } };
-  
-  /* ==================== STAFF: MATERI & TUGAS ==================== */
-  function ensureMateriOptions(state, API) {
-    var hasAkOpts = ap.ak.data && Array.isArray(ap.ak.data.kelas_options) && ap.ak.data.kelas_options.length;
-    var hasAbsOpts = ap.abs.data && Array.isArray(ap.abs.data.kelas_options) && ap.abs.data.kelas_options.length;
-    if (!hasAkOpts && !hasAbsOpts && !ap.abs.loading) {
-      var mode = (state.auth && state.auth.user && state.auth.user.peran === 'ADMIN') ? 'HARIAN' : 'MAPEL';
-      loadAttendance(state, API, mode);
-    }
-  }
+
+  /* ==================== STAFF: MATERI & TUGAS (TERPISAH) ==================== */
   M.materi_tugas = {
     onEnter: function (s, A) {
       loadAcademic(s, A);
@@ -194,7 +194,7 @@
           '</div>' +
           '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-size:15px;font-weight:800;">Tugas &amp; Pengumpulan (' + tgs.length + ')</h3><button type="button" class="btn btn-emerald btn-xs" data-action="ap-tgs-new">+ Tugas</button></div>' +
             (tgs.length ? tgs.map(function (t) {
-              var tSubs = subs.filter(function (s) { return s.tugas_id === t.id; });
+              var tSubs = subs.filter(function (x) { return x.tugas_id === t.id; });
               return '<div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;">' +
                 '<div><strong>' + esc(t.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(t.nama_kelas) + (t.nama_mapel ? ' &bull; ' + esc(t.nama_mapel) : '') + (t.tenggat ? ' &bull; Tenggat: ' + esc(t.tenggat) : '') + ' &bull; ' + tSubs.length + ' dikumpulkan</div></div>' +
                 '<button type="button" class="btn btn-outline btn-xs" data-action="ap-sub-list" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '">Periksa</button>' +
@@ -359,8 +359,8 @@
     var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
     var mOpts = (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
     return modalShell('Tambah Materi Ajar', '<form id="apMatForm">' +
-      '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="field"><label class="label">Mapel</label><select class="input" name="mapel_id" required>' + mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + (kOpts.length ? kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') : '<option value="">Memuat kelas...</option>') + '</select></div>' +
+      '<div class="field"><label class="label">Mapel</label><select class="input" name="mapel_id" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Memuat mapel...</option>') + '</select></div></div>' +
       '<div class="field"><label class="label">Judul Materi</label><input class="input" name="judul" required /></div>' +
       '<div class="field"><label class="label">Tautan Media</label><input class="input" name="url_media" /></div>' +
       '<div class="field"><label class="label">Deskripsi</label><textarea class="input" name="deskripsi" rows="2"></textarea></div>' +
@@ -371,8 +371,8 @@
     var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
     var mOpts = (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
     return modalShell('Buat Tugas Kelas', '<form id="apTgsForm">' +
-      '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="field"><label class="label">Mapel</label><select class="input" name="mapel_id" required>' + mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + (kOpts.length ? kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') : '<option value="">Memuat kelas...</option>') + '</select></div>' +
+      '<div class="field"><label class="label">Mapel</label><select class="input" name="mapel_id" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Memuat mapel...</option>') + '</select></div></div>' +
       '<div class="field"><label class="label">Judul Tugas</label><input class="input" name="judul" required /></div>' +
       '<div class="field"><label class="label">Tenggat</label><input class="input" type="date" name="tenggat" required value="' + esc(todayISO()) + '" /></div>' +
       '<div class="field"><label class="label">Instruksi</label><textarea class="input" name="instruksi" rows="3"></textarea></div>' +
@@ -422,25 +422,40 @@
   var prevClick = M._handleClick;
   M._handleClick = function (act, el, evt, state, API) {
     if (act.indexOf('ap-') !== 0) { if (typeof prevClick === 'function') prevClick(act, el, evt, state, API); return; }
-    if (act === 'ap-abs-tab') { ap.abs.subTab = el.getAttribute('data-tab') || 'absen'; rerender(true); }
-    else if (act === 'ap-abs-load') {
+    if (act === 'ap-abs-tab') {
+      ap.abs.subTab = el.getAttribute('data-tab') || 'absen';
+      rerender(true);
+    } else if (act === 'ap-abs-load') {
       var t = document.getElementById('apAbsTgl'), k = document.getElementById('apAbsKelas'), mp = document.getElementById('apAbsMapel');
       if (t) ap.abs.tanggal = t.value; if (k) ap.abs.kelasId = k.value; if (mp) ap.abs.mapelId = mp.value;
       loadAttendance(state, API);
     } else if (act === 'ap-izin-ver') {
       API.verifyIzin({ izin_id: el.getAttribute('data-id'), status: el.getAttribute('data-st') }).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAttendance(state, API); });
-    } else if (act === 'ap-ak-refresh') { loadAcademic(state, API); ensureMateriOptions(state, API); }
-    } else if (act === 'ap-mat-new') openModal({ kind: 'ap_mat_form' });
-    else if (act === 'ap-tgs-new') openModal({ kind: 'ap_tgs_form' });
-    else if (act === 'ap-sub-list') openModal({ kind: 'ap_sub_list', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
-    else if (act === 'ap-tgs-submit') openModal({ kind: 'ap_tgs_submit', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
-    else if (act === 'ap-msg-new') openModal({ kind: 'ap_msg_form', tipe: el.getAttribute('data-tipe') || 'CHAT' });
-    else if (act === 'ap-msg-read') API.markMessageRead(el.getAttribute('data-id')).then(function (r) { if (r && r.ok) loadMessages(state, API); });
-    else if (act === 'ap-ai-conn') openModal({ kind: 'ap_ai_key' });
-    else if (act === 'ap-ai-disc') {
+    } else if (act === 'ap-ak-refresh') {
+      loadAcademic(state, API);
+      ensureMateriOptions(state, API);
+    } else if (act === 'ap-mat-new') {
+      ensureMateriOptions(state, API);
+      openModal({ kind: 'ap_mat_form' });
+    } else if (act === 'ap-tgs-new') {
+      ensureMateriOptions(state, API);
+      openModal({ kind: 'ap_tgs_form' });
+    } else if (act === 'ap-sub-list') {
+      openModal({ kind: 'ap_sub_list', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
+    } else if (act === 'ap-tgs-submit') {
+      openModal({ kind: 'ap_tgs_submit', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
+    } else if (act === 'ap-msg-new') {
+      openModal({ kind: 'ap_msg_form', tipe: el.getAttribute('data-tipe') || 'CHAT' });
+    } else if (act === 'ap-msg-read') {
+      API.markMessageRead(el.getAttribute('data-id')).then(function (r) { if (r && r.ok) loadMessages(state, API); });
+    } else if (act === 'ap-ai-conn') {
+      openModal({ kind: 'ap_ai_key' });
+    } else if (act === 'ap-ai-disc') {
       API.deleteTeacherGeminiKey().then(function (r) { toast((r && r.message) || 'Diputuskan.'); if (r && r.ok) { ap.ai.models = []; loadModulAI(state, API); } });
-    } else if (act === 'ap-ai-reset-ctx') { ap.ai.konteksLanjut = ''; rerender(true); }
-    else if (act === 'ap-ai-view') {
+    } else if (act === 'ap-ai-reset-ctx') {
+      ap.ai.konteksLanjut = '';
+      rerender(true);
+    } else if (act === 'ap-ai-view') {
       var mod = ((ap.ai.data && ap.ai.data.items) || []).filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
       if (mod) { ap.ai.currentView = mod; openModal({ kind: 'ap_ai_view', judul: mod.judul, konten: mod.konten_modul }); }
     } else if (act === 'ap-ai-copy') {
