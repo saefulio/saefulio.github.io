@@ -1898,6 +1898,7 @@ window.Motion = (function () {
             ]},
             { title: 'Akademik & Sistem', items: [
               { id: 'absensi', label: 'Absensi & Izin', icon: IC.clipboard, badge: state.badgeSuratMasuk },
+              { id: 'materi_tugas', label: 'Materi & Tugas', icon: IC.book },
               { id: 'ujian', label: 'Bank Soal & Ujian', icon: IC.fileText },
               { id: 'pesan', label: 'Pesan & Info', icon: IC.chat, badge: state.badgePesan },
               { id: 'modul_ai', label: 'Asisten Modul Ajar', icon: IC.sparkle },
@@ -1916,6 +1917,7 @@ window.Motion = (function () {
         }
         groups.push({ title: 'Pembelajaran', items: [
           { id: 'absensi', label: 'Absensi Mapel', icon: IC.check },
+          { id: 'materi_tugas', label: 'Materi & Tugas', icon: IC.book },
           { id: 'ujian', label: 'Bank Soal & Ujian', icon: IC.fileText },
           { id: 'pesan', label: 'Pesan', icon: IC.chat, badge: state.badgePesan },
           { id: 'modul_ai', label: 'Asisten Modul Ajar', icon: IC.sparkle }
@@ -2039,6 +2041,7 @@ window.Motion = (function () {
             kelola_program: ['Kelola Program Sekolah', 'Eksklusif Admin: buat, ubah, dan non-aktifkan program.', 'listPrograms'],
             absen_harian: ['Absen Harian & Surat Masuk', 'Verifikasi pengajuan Sakit/Izin dengan lampiran privat <=200 KB.', 'getAttendance'],
             absensi: ['Absensi & Izin', 'Rekap absensi dual-mode (Harian & Mapel).', 'getAttendance'],
+            materi_tugas: ['Materi & Tugas', 'Publikasi materi ajar, penugasan kelas, dan penilaian tugas.', 'getAcademicOverview'],
             ujian: ['Bank Soal & Ujian', '2 lapis: paket ujian, impor CSV 10 kolom, susulan & anti-curang.', 'getExamList'],
             pesan: ['Pesan & Pengumuman', 'Komunikasi dua arah Pengumuman Kelas & Chat 1-lawan-1.', 'getMessages'],
             modul_ai: ['Asisten Modul Ajar', 'Generator modul ajar terpandu tanpa data pribadi siswa.', 'generateModuleAI'],
