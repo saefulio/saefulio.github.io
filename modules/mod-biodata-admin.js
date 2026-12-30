@@ -588,7 +588,7 @@
     var curKInfo = kList.map(function (k) { return k.nama_kelas; }).join(', ') || 'Belum ada kelas';
 
     return modalShell('Impor Naik Kelas & Rombel (Excel)',
-      alertBox('info', 'Mendukung pemetaan otomatis: jika nama kelas tujuan pada file Excel belum ada di TA target, sistem akan <strong>otomatis membuatnya</strong>.') +
+      alertBox('info', 'Mendukung pemetaan otomatis: jika nama kelas tujuan pada file Excel belum ada di TA target, sistem akan otomatis membuatnya.') +
       '<form id="baPromoteExcelForm">' +
         '<div class="grid-2">' +
           '<div class="field"><label class="label">Tahun Ajaran Target</label>' +
