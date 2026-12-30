@@ -287,7 +287,10 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
-  function alertBox(k, m) { return '<div class="alert-box is-' + k + '" style="margin-bottom:12px;"><div>' + esc(m) + '</div></div>'; }
+  function alertBox(k, m) {
+    var cls = k === 'success' ? 'ok' : k;
+    return '<div class="alert-box is-' + cls + '" style="margin-bottom:12px;"><div>' + esc(m) + '</div></div>';
+  }
   function statusBadge(st) {
     var s = String(st || '').toUpperCase();
     var c = (s === 'AKTIF' || s === 'LENGKAP') ? 'b-emerald' : (s === 'NONAKTIF' ? 'b-rose' : ((s === 'ARSIP' || s === 'BELUM_LENGKAP' || s === 'DRAF' || s === 'SELESAI') ? 'b-amber' : 'b-muted'));
@@ -588,7 +591,7 @@
     var curKInfo = kList.map(function (k) { return k.nama_kelas; }).join(', ') || 'Belum ada kelas';
 
     return modalShell('Impor Naik Kelas & Rombel (Excel)',
-      alertBox('info', 'Mendukung pemetaan otomatis: jika nama kelas tujuan pada file Excel belum ada di TA target, sistem akan otomatis membuatnya.') +
+      alertBox('info', 'Mendukung pemetaan otomatis: jika nama kelas tujuan pada file Excel belum ada di TA target, sistem akan otomatis membuatnya. Isi LULUS atau KELUAR di kolom kelas_tujuan untuk mengeluarkan siswa.') +
       '<form id="baPromoteExcelForm">' +
         '<div class="grid-2">' +
           '<div class="field"><label class="label">Tahun Ajaran Target</label>' +
@@ -614,14 +617,26 @@
     return modalShell('Hasil Impor Akun (' + creds.length + ' Berhasil, ' + errs.length + ' Gagal)',
       alertBox('warn', 'Segera unduh file Kredensial di bawah ini sebelum menutup modal! Sandi sementara hanya ditampilkan satu kali.') +
       (creds.length ? '<button type="button" class="btn btn-emerald btn-block" style="margin-bottom:12px;" data-action="ba-import-dl">Unduh Kredensial (Excel .xlsx)</button><div class="table-wrap" style="max-height:260px;overflow-y:auto;margin-bottom:12px;"><table class="data-table"><thead><tr><th>Peran</th><th>Nama</th><th>ID Login</th><th>Sandi Sementara</th></tr></thead><tbody>' + creds.map(function (c) { return '<tr><td>' + esc(c.peran) + '</td><td>' + esc(c.nama_lengkap) + '</td><td><code>' + esc(c.identifier) + '</code></td><td><code>' + esc(c.temp_password) + '</code></td></tr>'; }).join('') + '</tbody></table></div>' : '') +
-      (errs.length ? alertBox('error', errs.map(function (e) { return 'Baris ' + e.row + ' (' + (e.identifier || '-') + '): ' + e.reason; }).join('<br>')) : ''), 'wide');
+      (errs.length ? '<div class="alert-box is-error"><div><strong>Baris Gagal (' + errs.length + '):</strong><ul style="margin:6px 0 0 16px;padding:0;line-height:1.5;">' + errs.map(function (e) { return '<li>Baris ' + esc(e.row) + ' (' + esc(e.identifier || '-') + '): ' + esc(e.reason) + '</li>'; }).join('') + '</ul></div></div>' : ''), 'wide');
   };
 
   M._modals.ba_promote_result = function (m) {
     var errs = m.errors || [];
+    var gradHtml = m.graduated ? '<div style="margin-top:4px;"><strong>' + esc(m.graduated) + ' siswa</strong> diluluskan &amp; akun dinonaktifkan.</div>' : '';
+    var errHtml = errs.length
+      ? '<div class="alert-box is-warn" style="margin-top:12px;"><div><strong>Catatan Baris Dilewati (' + errs.length + '):</strong><ul style="margin:6px 0 0 16px;padding:0;line-height:1.5;">' +
+          errs.map(function (e) {
+            return '<li>Baris ' + esc(e.row) + ' [' + esc(e.identifier || '-') + ']: ' + esc(e.reason) + '</li>';
+          }).join('') +
+        '</ul></div></div>'
+      : '';
     return modalShell('Hasil Kenaikan Kelas & Rombel',
-      alertBox('success', '<strong>' + esc(m.processed || 0) + ' siswa</strong> berhasil dipromosikan / dimasukkan ke rombel kelas target.<br><strong>' + esc(m.kelas_baru || 0) + ' kelas baru</strong> otomatis dibuat oleh sistem.') +
-      (errs.length ? alertBox('warn', '<strong>Catatan Baris Dilewati (' + errs.length + '):</strong><br>' + errs.map(function (e) { return 'Baris ' + e.row + ' [' + (e.identifier || '-') + ']: ' + e.reason; }).join('<br>')) : ''), 'compact');
+      '<div class="alert-box is-ok"><div>' +
+        '<div><strong>' + esc(m.processed || 0) + ' siswa</strong> berhasil dipromosikan / dimasukkan ke rombel kelas target.</div>' +
+        '<div style="margin-top:4px;"><strong>' + esc(m.kelas_baru || 0) + ' kelas baru</strong> otomatis dibuat oleh sistem.</div>' +
+        gradHtml +
+      '</div></div>' + errHtml +
+      '<button type="button" class="btn btn-primary btn-block" style="margin-top:14px;" data-action="modal-close">Tutup</button>', 'compact');
   };
 
   M._modals.ba_bio_edit = function (m) {
@@ -894,7 +909,7 @@
         ms.akun.excelParsedRows = rows;
         if (prevBox) {
           prevBox.style.display = 'block';
-          prevBox.innerHTML = '<div class="alert-box is-success" style="font-size:12px;">' +
+          prevBox.innerHTML = '<div class="alert-box is-ok" style="font-size:12px;">' +
             '<strong>' + rows.length + ' baris akun</strong> berhasil dibaca dari file Excel.<br>' +
             'Contoh baris 1: Peran: <code>' + esc(rows[0].peran || 'SISWA') + '</code> | ID: <code>' + esc(rows[0].identifier || rows[0].nisn || '-') + '</code> | Nama: <strong>' + esc(rows[0].nama_lengkap || '-') + '</strong>' +
             '</div>';
@@ -918,7 +933,7 @@
         ms.master.excelPromoteRows = rows;
         if (pPrev) {
           pPrev.style.display = 'block';
-          pPrev.innerHTML = '<div class="alert-box is-success" style="font-size:12px;">' +
+          pPrev.innerHTML = '<div class="alert-box is-ok" style="font-size:12px;">' +
             '<strong>' + rows.length + ' baris siswa</strong> terdeteksi.<br>' +
             'Contoh baris 1: ID/NISN: <code>' + esc(rows[0].identifier || rows[0].nisn || rows[0].nis || '-') + '</code> &rarr; Kelas Tujuan: <strong>' + esc(rows[0].kelas_tujuan || rows[0].nama_kelas || '-') + '</strong>' +
             '</div>';
