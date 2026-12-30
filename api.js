@@ -35,7 +35,7 @@ window.LMS_API = (function () {
 
   function pickTransport(action) {
     var cfg = window.LMS_CONFIG || {};
-    var mode = String(cfg.BACKEND_MODE || 'gas').toLowerCase();
+    var mode = String(cfg.BACK_MODE || 'gas').toLowerCase();
     if (mode === 'rest' && cfg.API_BASE_URL) return 'rest';
     if (mode === 'hybrid' && cfg.API_BASE_URL && HYBRID_REST_ACTIONS[action]) return 'rest';
     return 'gas';
@@ -43,7 +43,7 @@ window.LMS_API = (function () {
 
   function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-  function sendOnce(action, payload, opts) {
+  function sOnce(action, payload, opts) {
     var cfg = window.LMS_CONFIG || {};
     var transport = pickTransport(action);
     var timeoutMs = Number(cfg.REQUEST_TIMEOUT_MS) || 20000;
@@ -117,7 +117,7 @@ window.LMS_API = (function () {
     var attempt = 0;
 
     function execWithRetry() {
-      return sendOnce(action, payload, opts).then(function (res) {
+      return sOnce(action, payload, opts).then(function (res) {
         var retryable = res && (res.code === 'SERVER_BUSY' || res.code === 'TIMEOUT' || res.code === 'NETWORK_ERROR');
         if (retryable && attempt < maxRetries && action !== 'login') {
           attempt++;
@@ -170,6 +170,7 @@ window.LMS_API = (function () {
     saveTahunAjaran: function (d) { return call('saveTahunAjaran', d || {}); },
     switchTahunAjaran: function (mode, extra) { return call('switchTahunAjaran', Object.assign({ mode: mode }, extra || {})); },
     promoteStudents: function (d) { return call('promoteStudents', d || {}); },
+    importPromosiRombel: function (d) { return call('importPromosiRombel', d || {}); },
     saveKelas: function (d) { return call('saveKelas', d || {}); },
     assignWaliKelas: function (kId, wId) { return call('assignWaliKelas', { kelas_id: kId, wali_kelas_id: wId || '' }); },
     setClassEnrollment: function (sId, kId, mode, noAbsen, taId) {
