@@ -1,5 +1,5 @@
 /**
- * mod-akademik-pesan.js — Absensi & Izin, Materi & Tugas (Terpisah), Nilai, Pesan & Asisten Gemini (v8.4)
+ * mod-akademik-pesan.js — Absensi & Izin, Materi & Tugas (Google Drive Per-Guru), Nilai, Pesan & AI (v8.5)
  */
 (function () {
   'use strict';
@@ -7,6 +7,8 @@
   M._modals = M._modals || {};
   M._resets = M._resets || [];
   if (!M._resetAll) M._resetAll = function () { M._resets.forEach(function (f) { try { f(); } catch (e) {} }); };
+
+  var MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB
 
   function core() { return window.LMS_CORE || {}; }
   function esc(v) { return typeof core().escapeHTML === 'function' ? core().escapeHTML(v) : String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -22,6 +24,40 @@
     return '<div class="modal-root" data-backdrop="1"><div class="modal-sheet ' + (w || '') + '"><div class="sheet-handle-zone"><div class="sheet-handle"></div></div>' +
       '<div class="m-head"><div><div class="m-title">' + esc(title) + '</div></div><button type="button" class="m-close" data-action="modal-close">&times;</button></div>' +
       '<div class="m-body">' + body + '</div></div></div>';
+  }
+  function driveCall(API, methodName, payload) {
+    var real = window.LMS_API || API;
+    if (real && typeof real[methodName] === 'function') {
+      if (methodName === 'saveTeacherDriveFolder') return real.saveTeacherDriveFolder(payload.folder_url);
+      if (methodName === 'resetTeacherDriveFolder') return real.resetTeacherDriveFolder(payload.guru_id || '');
+      return real[methodName](payload);
+    }
+    if (real && typeof real.call === 'function') return real.call(methodName, payload || {}, { noCache: true });
+    return Promise.resolve({ ok: false, code: 'API_NOT_LOADED', message: 'Koneksi api.js belum termuat.' });
+  }
+  function readFileAsBase64(file) {
+    return new Promise(function (resolve) {
+      if (!file) return resolve({ ok: true, empty: true });
+      if (file.size > MAX_UPLOAD_BYTES) {
+        return resolve({ ok: false, message: 'Ukuran file melebihi batas maksimal 2 MB (' + (file.size / 1048576).toFixed(2) + ' MB).' });
+      }
+      if (/\.(exe|bat|cmd|msi|sh|js|vbs|ps1|html|htm|php|scr)$/i.test(file.name || '')) {
+        return resolve({ ok: false, message: 'Jenis file tersebut tidak diizinkan demi keamanan.' });
+      }
+      var reader = new FileReader();
+      reader.onload = function (ev) {
+        var result = String(ev.target.result || '');
+        var idx = result.indexOf('base64,');
+        resolve({
+          ok: true,
+          file_base64: idx !== -1 ? result.slice(idx + 7) : result,
+          file_name: file.name || 'lampiran',
+          mime_type: file.type || 'application/octet-stream'
+        });
+      };
+      reader.onerror = function () { resolve({ ok: false, message: 'Gagal membaca file dari perangkat.' }); };
+      reader.readAsDataURL(file);
+    });
   }
 
   function extractCsvBlock(text) {
@@ -166,29 +202,100 @@
   M.absen_harian = { onEnter: function (s, A) { loadAttendance(s, A, 'HARIAN'); }, render: function (s, A) { return renderAttendanceView(s, A, 'HARIAN'); } };
   M.absensi = { onEnter: function (s, A) { loadAttendance(s, A, s.auth.user.peran === 'ADMIN' ? 'HARIAN' : 'MAPEL'); }, render: function (s, A) { return renderAttendanceView(s, A, s.auth.user.peran === 'ADMIN' ? 'HARIAN' : 'MAPEL'); } };
 
-  /* ==================== STAFF: MATERI & TUGAS (TERPISAH) ==================== */
+  /* ==================== STAFF: MATERI & TUGAS (GOOGLE DRIVE PER-GURU) ==================== */
   M.materi_tugas = {
     onEnter: function (s, A) {
       loadAcademic(s, A);
-      ensureMateriOptions(s, A);
+      if (s.auth && s.auth.user && String(s.auth.user.peran).toUpperCase() === 'GURU') {
+        ensureMateriOptions(s, A);
+      }
     },
     render: function (s, A) {
-      if (!ap.ak.loaded && !ap.ak.loading && !ap.ak.error) setTimeout(function () { loadAcademic(s, A); ensureMateriOptions(s, A); }, 0);
+      var role = String((s.auth && s.auth.user && s.auth.user.peran) || '').toUpperCase();
+      var isAdmin = role === 'ADMIN';
+      if (!ap.ak.loaded && !ap.ak.loading && !ap.ak.error) setTimeout(function () { loadAcademic(s, A); if (!isAdmin) ensureMateriOptions(s, A); }, 0);
       var akd = ap.ak.data || {}, mat = akd.materi || [], tgs = akd.tugas || [], subs = akd.submissions || [];
+
+      if (isAdmin) {
+        var tList = akd.teachers_drive || [];
+        var connectedCnt = tList.filter(function (t) { return !!t.connected; }).length;
+        return '<div class="view-enter">' +
+          '<div class="page-head"><div><h1 class="page-title">Pemantauan Materi, Tugas &amp; Drive</h1><p class="page-sub">Mode Pantau Admin — masing-masing guru menghubungkan Google Drive sendiri. Admin hanya memantau &amp; reset koneksi.</p></div>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="ap-ak-refresh">Muat Ulang</button></div>' +
+          (ap.ak.error ? alertBox('error', ap.ak.error) : '') +
+          '<div class="card" style="margin-bottom:14px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">' +
+              '<h3 style="font-size:15px;font-weight:800;">Status Google Drive Guru (' + connectedCnt + '/' + tList.length + ' terhubung)</h3>' +
+              (akd.share_email ? '<span class="badge b-primary">Email Share Editor: ' + esc(akd.share_email) + '</span>' : '') +
+            '</div>' +
+            '<div class="table-wrap"><table class="data-table" style="min-width:0;"><thead><tr><th>Guru</th><th>Status Drive</th><th>Folder</th><th>Aktivitas</th><th style="text-align:right;">Aksi</th></tr></thead><tbody>' +
+              (tList.length ? tList.map(function (t) {
+                return '<tr>' +
+                  '<td><strong>' + esc(t.nama_lengkap) + '</strong><div style="font-size:11px;color:var(--text-muted);"><code>' + esc(t.identifier) + '</code></div></td>' +
+                  '<td>' + badge(t.connected ? 'TERHUBUNG' : 'BELUM', t.connected ? 'b-emerald' : 'b-amber') + '</td>' +
+                  '<td>' + (t.connected ? ('<strong>' + esc(t.folder_name || '-') + '</strong>' + (t.connected_at ? '<div style="font-size:11px;color:var(--text-muted);">' + esc(t.connected_at.slice(0, 10)) + '</div>' : '')) : '-') + '</td>' +
+                  '<td style="font-size:12px;">' + esc(t.jumlah_materi) + ' materi &bull; ' + esc(t.jumlah_tugas) + ' tugas</td>' +
+                  '<td style="text-align:right;white-space:nowrap;">' +
+                    (t.connected
+                      ? '<div style="display:inline-flex;gap:4px;">' +
+                          (t.folder_url ? '<a class="btn btn-outline btn-xs" href="' + esc(t.folder_url) + '" target="_blank" rel="noopener">Folder</a>' : '') +
+                          '<button type="button" class="btn btn-rose btn-xs" data-action="ap-drive-reset-confirm" data-gid="' + esc(t.guru_id) + '" data-nama="' + esc(t.nama_lengkap) + '">Reset</button>' +
+                        '</div>'
+                      : '<span style="font-size:11.5px;color:var(--text-muted);">-</span>') +
+                  '</td></tr>';
+              }).join('') : '<tr><td colspan="5" style="text-align:center;padding:18px;color:var(--text-muted);">' + (ap.ak.loading ? 'Memuat...' : 'Belum ada akun guru aktif.') + '</td></tr>') +
+            '</tbody></table></div>' +
+          '</div>' +
+          '<div class="grid-2">' +
+            '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Ringkasan Materi (' + mat.length + ')</h3>' +
+              (mat.length ? mat.map(function (m) {
+                return '<div style="padding:9px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;">' +
+                  '<div><strong>' + esc(m.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(m.nama_kelas) + ' &bull; ' + esc(m.nama_mapel) + ' &bull; ' + esc(m.nama_guru) + '</div></div>' +
+                  ((m.drive_url || m.url_media) ? '<a class="btn btn-outline btn-xs" href="' + esc(m.drive_url || m.url_media) + '" target="_blank" rel="noopener">Lihat</a>' : '') +
+                '</div>';
+              }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada materi.</p>') +
+            '</div>' +
+            '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Ringkasan Tugas (' + tgs.length + ')</h3>' +
+              (tgs.length ? tgs.map(function (t) {
+                var tSubs = subs.filter(function (x) { return x.tugas_id === t.id; });
+                return '<div style="padding:9px 0;border-bottom:1px solid var(--border);font-size:12.5px;"><strong>' + esc(t.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(t.nama_kelas) + ' &bull; ' + esc(t.nama_mapel) + ' &bull; ' + esc(t.nama_guru || '') + ' &bull; ' + tSubs.length + ' dikumpulkan</div></div>';
+              }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada tugas.</p>') +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }
+
+      // Tampilan GURU
+      var dInfo = akd.drive_info || null;
       return '<div class="view-enter">' +
-        '<div class="page-head"><div><h1 class="page-title">Materi &amp; Tugas</h1><p class="page-sub">Publikasi materi ajar, penugasan kelas, dan pemeriksaan pengumpulan siswa.</p></div>' +
+        '<div class="page-head"><div><h1 class="page-title">Materi &amp; Tugas</h1><p class="page-sub">Upload materi &amp; terima tugas siswa (maks. 2 MB) langsung ke folder Google Drive Anda.</p></div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
           '<button type="button" class="btn btn-outline btn-sm" data-action="ap-ak-refresh">Muat Ulang</button>' +
           '<button type="button" class="btn btn-primary btn-sm" data-action="ap-mat-new">+ Materi</button>' +
           '<button type="button" class="btn btn-emerald btn-sm" data-action="ap-tgs-new">+ Tugas</button>' +
         '</div></div>' +
+        '<div class="card" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
+          '<div>' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong>Google Drive Saya:</strong> ' +
+              (dInfo ? badge('Terhubung: ' + (dInfo.folder_name || 'Folder'), 'b-emerald') : badge('Belum Terhubung', 'b-amber')) +
+            '</div>' +
+            '<p style="font-size:12px;color:var(--text-muted);margin-top:4px;">' +
+              (dInfo ? 'File materi &amp; tugas siswa otomatis tersimpan rapi di dalam folder ini (subfolder Materi/ dan Tugas/).' : 'Hubungkan 1 folder Drive milik Anda agar siswa bisa mengunggah file tugas (maks. 2 MB) langsung ke Drive Anda.') +
+            '</p>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            (dInfo && dInfo.folder_url ? '<a class="btn btn-outline btn-sm" href="' + esc(dInfo.folder_url) + '" target="_blank" rel="noopener">Buka Folder</a>' : '') +
+            '<button type="button" class="btn btn-primary btn-sm" data-action="ap-drive-conn">' + (dInfo ? 'Ganti Folder' : 'Hubungkan Drive') + '</button>' +
+            (dInfo ? '<button type="button" class="btn btn-rose btn-sm" data-action="ap-drive-reset-confirm" data-gid="" data-nama="Google Drive Saya">Putuskan</button>' : '') +
+          '</div>' +
+        '</div>' +
         (ap.ak.error ? alertBox('error', ap.ak.error) : '') +
         '<div class="grid-2">' +
           '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-size:15px;font-weight:800;">Materi Ajar (' + mat.length + ')</h3><button type="button" class="btn btn-primary btn-xs" data-action="ap-mat-new">+ Materi</button></div>' +
             (mat.length ? mat.map(function (m) {
               return '<div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;">' +
-                '<div><strong>' + esc(m.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(m.nama_kelas) + ' &bull; ' + esc(m.nama_mapel) + '</div></div>' +
-                (m.url_media ? '<a class="btn btn-outline btn-xs" href="' + esc(m.url_media) + '" target="_blank" rel="noopener">Buka</a>' : '') +
+                '<div><strong>' + esc(m.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(m.nama_kelas) + ' &bull; ' + esc(m.nama_mapel) + (m.tipe_media === 'DRIVE' ? ' &bull; Drive' : '') + '</div></div>' +
+                ((m.drive_url || m.url_media) ? '<a class="btn btn-outline btn-xs" href="' + esc(m.drive_url || m.url_media) + '" target="_blank" rel="noopener">Buka</a>' : '') +
               '</div>';
             }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">' + (ap.ak.loading ? 'Memuat...' : 'Belum ada materi.') + '</p>') +
           '</div>' +
@@ -288,14 +395,17 @@
       var subMap = {}; subs.forEach(function (x) { subMap[x.tugas_id] = x; });
       return '<div style="display:flex;flex-direction:column;gap:12px;">' + (ap.ak.error ? alertBox('error', ap.ak.error) : '') +
         '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:8px;">Materi Ajar Kelas</h3>' +
-        (mat.length ? mat.map(function (m) { return '<div style="padding:9px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><strong>' + esc(m.judul) + '</strong><div style="font-size:11.5px;color:var(--text-muted);">' + esc(m.nama_mapel) + ' &bull; ' + esc(m.nama_guru) + '</div></div>' + (m.url_media ? '<a class="btn btn-outline btn-xs" href="' + esc(m.url_media) + '" target="_blank" rel="noopener">Buka</a>' : '') + '</div>'; }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada materi aktif.</p>') + '</div>' +
+        (mat.length ? mat.map(function (m) {
+          var url = m.drive_url || m.url_media || '';
+          return '<div style="padding:9px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><strong>' + esc(m.judul) + '</strong><div style="font-size:11.5px;color:var(--text-muted);">' + esc(m.nama_mapel) + ' &bull; ' + esc(m.nama_guru) + '</div></div>' + (url ? '<a class="btn btn-outline btn-xs" href="' + esc(url) + '" target="_blank" rel="noopener">Buka</a>' : '') + '</div>';
+        }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada materi aktif.</p>') + '</div>' +
         '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:8px;">Tugas Kelas</h3>' +
         (tgs.length ? tgs.map(function (t) {
           var sub = subMap[t.id];
           return '<div style="padding:10px 0;border-bottom:1px solid var(--border);"><strong>' + esc(t.judul) + '</strong><div style="font-size:11.5px;color:var(--text-muted);margin:3px 0;">' + esc(t.nama_mapel) + ' &bull; Tenggat: ' + esc(t.tenggat) + '</div>' +
             (t.instruksi ? '<p style="font-size:12px;margin-bottom:6px;">' + esc(t.instruksi) + '</p>' : '') +
-            '<div style="display:flex;justify-content:space-between;align-items:center;">' + badge(sub ? sub.status : 'BELUM', sub ? 'b-emerald' : 'b-amber') +
-            (isSiswa ? '<button type="button" class="btn btn-primary btn-xs" data-action="ap-tgs-submit" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '">' + (sub ? 'Perbarui' : 'Kumpulkan') + '</button>' : '') + '</div></div>';
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' + badge(sub ? sub.status : 'BELUM', sub ? 'b-emerald' : 'b-amber') +
+            (isSiswa ? '<button type="button" class="btn btn-primary btn-xs" data-action="ap-tgs-submit" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '" data-drive="' + (t.guru_drive_connected ? '1' : '0') + '">' + (sub ? 'Perbarui' : 'Kumpulkan') + '</button>' : '') + '</div></div>';
         }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada tugas aktif.</p>') + '</div></div>';
     }
   };
@@ -326,6 +436,35 @@
   };
 
   /* ==================== MODALS ==================== */
+  M._modals.ap_drive_form = function () {
+    var shareEmail = (ap.ak.data && ap.ak.data.share_email) || 'email akun deploy server';
+    return modalShell('Hubungkan Google Drive Saya',
+      '<div class="alert-box is-info" style="margin-bottom:12px;"><div>' +
+        '1. Buat 1 folder di Google Drive Anda (mis. <strong>LMS Materi &amp; Tugas</strong>).<br/>' +
+        '2. Klik kanan folder &rarr; <strong>Share</strong> &rarr; tambahkan <code>' + esc(shareEmail) + '</code> sebagai <strong>Editor</strong>.<br/>' +
+        '3. Salin link URL folder tersebut lalu tempel di bawah ini.' +
+      '</div></div>' +
+      '<div id="apDriveErrBox"></div>' +
+      '<form id="apDriveForm">' +
+        '<div class="field"><label class="label">URL atau ID Folder Google Drive</label><input class="input" name="folder_url" required placeholder="https://drive.google.com/drive/folders/..." /></div>' +
+        '<button type="submit" class="btn btn-primary btn-block">Verifikasi &amp; Hubungkan</button>' +
+      '</form>', 'compact');
+  };
+
+  M._modals.ap_drive_reset_confirm = function (m) {
+    var isSelf = !m.guru_id;
+    return modalShell(isSelf ? 'Putuskan Google Drive?' : 'Reset Google Drive Guru?',
+      '<div style="text-align:center;padding:4px 0;">' +
+        '<div style="font-size:14px;font-weight:800;margin-bottom:8px;">' + esc(isSelf ? 'Putuskan koneksi folder Drive Anda?' : 'Reset koneksi folder Drive guru ini?') + '</div>' +
+        (m.nama ? '<div style="display:inline-flex;padding:5px 14px;border-radius:999px;background:var(--surface-soft);border:1px solid var(--border-strong);font-weight:700;font-size:13px;margin-bottom:12px;">' + esc(m.nama) + '</div>' : '') +
+        '<div style="text-align:left;padding:10px 12px;border-radius:12px;background:var(--surface-elev);border:1px solid var(--border);font-size:12.5px;color:var(--text-sec);margin-bottom:16px;">File yang sudah tersimpan di Google Drive tidak akan dihapus. Guru bisa menghubungkan ulang folder lain kapan saja.</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+          '<button type="button" class="btn btn-outline" data-action="modal-close">Batal</button>' +
+          '<button type="button" class="btn btn-rose" id="apDriveResetExecBtn" data-action="ap-drive-reset-exec" data-gid="' + esc(m.guru_id || '') + '">' + (isSelf ? 'Ya, Putuskan' : 'Ya, Reset') + '</button>' +
+        '</div>' +
+      '</div>', 'compact');
+  };
+
   M._modals.ap_ai_key = function () {
     return modalShell('Hubungkan Akun Gemini Pribadi',
       '<div class="alert-box is-info" style="margin-bottom:12px;"><div>1. Buka <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:700;">aistudio.google.com/apikey</a> dan masuk dengan akun Google Anda.<br/>2. Klik <strong>Create API key</strong> lalu salin kuncinya (<code>AIza...</code>).<br/>3. Tempel di bawah ini. Server akan langsung memverifikasi kunci &amp; model yang tersedia untuk akun Anda.</div></div>' +
@@ -358,11 +497,14 @@
     var akd = ap.ak.data || {}, abd = ap.abs.data || {};
     var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
     var mOpts = (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
+    var hasDrive = !!akd.drive_info;
     return modalShell('Tambah Materi Ajar', '<form id="apMatForm">' +
       '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + (kOpts.length ? kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') : '<option value="">Memuat kelas...</option>') + '</select></div>' +
       '<div class="field"><label class="label">Mapel</label><select class="input" name="mapel_id" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Memuat mapel...</option>') + '</select></div></div>' +
       '<div class="field"><label class="label">Judul Materi</label><input class="input" name="judul" required /></div>' +
-      '<div class="field"><label class="label">Tautan Media</label><input class="input" name="url_media" /></div>' +
+      '<div class="field"><label class="label"><span>Upload File ke Drive Saya (maks. 2 MB)</span>' + (hasDrive ? '<span class="badge b-emerald">Drive Siap</span>' : '<span class="badge b-amber">Drive Belum Terhubung</span>') + '</label>' +
+        '<input type="file" class="input" name="file_materi"' + (hasDrive ? '' : ' disabled') + ' /></div>' +
+      '<div class="field"><label class="label">Atau Tautan Media (Drive / YouTube / Web)</label><input class="input" name="url_media" placeholder="https://..." /></div>' +
       '<div class="field"><label class="label">Deskripsi</label><textarea class="input" name="deskripsi" rows="2"></textarea></div>' +
       '<button type="submit" class="btn btn-primary btn-block">Terbitkan Materi</button></form>', 'compact');
   };
@@ -380,14 +522,21 @@
   };
   M._modals.ap_sub_list = function (m) {
     var subs = ((ap.ak.data && ap.ak.data.submissions) || []).filter(function (s) { return s.tugas_id === m.tugas_id; });
-    return modalShell('Pengumpulan Tugas: ' + (m.judul || ''), '<div class="table-wrap"><table class="data-table"><thead><tr><th>Siswa</th><th>Jawaban</th><th>Nilai</th><th style="text-align:right;">Nilai Baru</th></tr></thead><tbody>' +
+    return modalShell('Pengumpulan Tugas: ' + (m.judul || ''), '<div class="table-wrap"><table class="data-table" style="min-width:0;"><thead><tr><th>Siswa</th><th>Jawaban &amp; File</th><th>Nilai</th><th style="text-align:right;">Nilai Baru</th></tr></thead><tbody>' +
       (subs.length ? subs.map(function (s) {
-        return '<tr><td><strong>' + esc(s.nama_siswa) + '</strong><div style="font-size:11px;">' + esc(s.status) + '</div></td><td style="font-size:12px;">' + esc(s.catatan_siswa || '-') + '</td><td class="tabular"><strong>' + esc(s.nilai !== '' ? s.nilai : '-') + '</strong></td>' +
+        return '<tr><td><strong>' + esc(s.nama_siswa) + '</strong><div style="font-size:11px;">' + esc(s.status) + '</div></td>' +
+          '<td style="font-size:12px;">' + esc(s.catatan_siswa || '-') + (s.drive_url ? '<div style="margin-top:4px;"><a class="btn btn-outline btn-xs" href="' + esc(s.drive_url) + '" target="_blank" rel="noopener">Buka File Drive</a></div>' : '') + '</td>' +
+          '<td class="tabular"><strong>' + esc(s.nilai !== '' ? s.nilai : '-') + '</strong></td>' +
           '<td style="text-align:right;"><form class="apGradeSubForm" data-id="' + esc(s.id) + '" style="display:inline-flex;gap:4px;"><input class="input" type="number" name="nilai" min="0" max="100" style="width:72px;padding:4px 8px;" required value="' + esc(s.nilai || 0) + '" /><button type="submit" class="btn btn-primary btn-xs">Simpan</button></form></td></tr>';
       }).join('') : '<tr><td colspan="4" style="text-align:center;padding:18px;">Belum ada yang mengumpulkan.</td></tr>') + '</tbody></table></div>', 'wide');
   };
   M._modals.ap_tgs_submit = function (m) {
-    return modalShell('Kumpulkan Tugas: ' + (m.judul || ''), '<form id="apSubmitTgsForm" data-id="' + esc(m.tugas_id) + '"><div class="field"><label class="label">Jawaban / Tautan</label><textarea class="input" name="catatan_siswa" rows="4" required></textarea></div><button type="submit" class="btn btn-primary btn-block">Kirim</button></form>', 'compact');
+    var canUpload = m.drive_ready !== false;
+    return modalShell('Kumpulkan Tugas: ' + (m.judul || ''), '<form id="apSubmitTgsForm" data-id="' + esc(m.tugas_id) + '">' +
+      '<div class="field"><label class="label"><span>Unggah File (maks. 2 MB)</span>' + (canUpload ? '' : '<span class="badge b-amber">Drive Guru Belum Aktif</span>') + '</label>' +
+        '<input type="file" class="input" name="file_tugas"' + (canUpload ? '' : ' disabled') + ' /></div>' +
+      '<div class="field"><label class="label">Jawaban / Tautan (opsional jika unggah file)</label><textarea class="input" name="catatan_siswa" rows="3"></textarea></div>' +
+      '<button type="submit" class="btn btn-primary btn-block">Kirim Tugas</button></form>', 'compact');
   };
   M._modals.ap_msg_form = function (m) {
     var d = ap.msg.data || {}, contacts = d.contacts || [], kOpts = d.kelas_options || [], isAnn = m.tipe === 'PENGUMUMAN';
@@ -433,7 +582,19 @@
       API.verifyIzin({ izin_id: el.getAttribute('data-id'), status: el.getAttribute('data-st') }).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAttendance(state, API); });
     } else if (act === 'ap-ak-refresh') {
       loadAcademic(state, API);
-      ensureMateriOptions(state, API);
+      if (state.auth && state.auth.user && String(state.auth.user.peran).toUpperCase() === 'GURU') ensureMateriOptions(state, API);
+    } else if (act === 'ap-drive-conn') {
+      openModal({ kind: 'ap_drive_form' });
+    } else if (act === 'ap-drive-reset-confirm') {
+      openModal({ kind: 'ap_drive_reset_confirm', guru_id: el.getAttribute('data-gid') || '', nama: el.getAttribute('data-nama') || '' });
+    } else if (act === 'ap-drive-reset-exec') {
+      var rBtn = document.getElementById('apDriveResetExecBtn');
+      if (rBtn) { rBtn.disabled = true; rBtn.classList.add('is-loading'); }
+      driveCall(API, 'resetTeacherDriveFolder', { guru_id: el.getAttribute('data-gid') || '' }).then(function (r) {
+        toast((r && r.message) || 'Selesai.');
+        if (r && r.ok) { closeModal(); loadAcademic(state, API); }
+        else if (rBtn) { rBtn.disabled = false; rBtn.classList.remove('is-loading'); }
+      });
     } else if (act === 'ap-mat-new') {
       ensureMateriOptions(state, API);
       openModal({ kind: 'ap_mat_form' });
@@ -443,7 +604,7 @@
     } else if (act === 'ap-sub-list') {
       openModal({ kind: 'ap_sub_list', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
     } else if (act === 'ap-tgs-submit') {
-      openModal({ kind: 'ap_tgs_submit', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
+      openModal({ kind: 'ap_tgs_submit', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul'), drive_ready: el.getAttribute('data-drive') === '1' });
     } else if (act === 'ap-msg-new') {
       openModal({ kind: 'ap_msg_form', tipe: el.getAttribute('data-tipe') || 'CHAT' });
     } else if (act === 'ap-msg-read') {
@@ -480,17 +641,50 @@
     lockSubmit(form, true);
     var done = function () { lockSubmit(form, false); };
 
-    if (fid === 'apAbsForm') {
+    if (fid === 'apDriveForm') {
+      var dErr = document.getElementById('apDriveErrBox');
+      if (dErr) dErr.innerHTML = '';
+      driveCall(API, 'saveTeacherDriveFolder', { folder_url: String(fd.get('folder_url') || '').trim() }).then(function (r) {
+        done();
+        if (r && r.ok) { toast(r.message || 'Google Drive terhubung.'); closeModal(); loadAcademic(state, API); }
+        else {
+          var msg = (r && r.message) || 'Gagal menghubungkan Google Drive.';
+          if (dErr) dErr.innerHTML = alertBox('error', msg);
+          toast(msg);
+        }
+      });
+    } else if (fid === 'apAbsForm') {
       var students = (ap.abs.data && ap.abs.data.students) || [];
       API.saveAttendance({ kelas_id: ap.abs.kelasId, tanggal: ap.abs.tanggal, mode: ap.abs.mode, mapel_id: ap.abs.mapelId, records: students.map(function (st) { return { siswa_id: st.siswa_id, status: String(fd.get('st_' + st.siswa_id) || 'HADIR'), keterangan: String(fd.get('ket_' + st.siswa_id) || '').trim() }; }) }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAttendance(state, API); });
     } else if (fid === 'apIzinForm') {
       API.submitIzin({ siswa_id: form.getAttribute('data-sid') || '', jenis: String(fd.get('jenis') || 'SAKIT'), tanggal_mulai: String(fd.get('tanggal_mulai') || ''), tanggal_selesai: String(fd.get('tanggal_selesai') || ''), alasan: String(fd.get('alasan') || '').trim(), drive_file_id: String(fd.get('drive_file_id') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) closeModal(); });
     } else if (fid === 'apMatForm') {
-      API.saveMateri({ kelas_id: String(fd.get('kelas_id') || ''), mapel_id: String(fd.get('mapel_id') || ''), judul: String(fd.get('judul') || '').trim(), url_media: String(fd.get('url_media') || '').trim(), deskripsi: String(fd.get('deskripsi') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
+      var matFileInp = form.elements.file_materi;
+      var matFile = (matFileInp && matFileInp.files && matFileInp.files[0]) ? matFileInp.files[0] : null;
+      readFileAsBase64(matFile).then(function (fr) {
+        if (!fr.ok) { done(); return toast(fr.message); }
+        var p = {
+          kelas_id: String(fd.get('kelas_id') || ''),
+          mapel_id: String(fd.get('mapel_id') || ''),
+          judul: String(fd.get('judul') || '').trim(),
+          url_media: String(fd.get('url_media') || '').trim(),
+          deskripsi: String(fd.get('deskripsi') || '').trim()
+        };
+        if (!fr.empty) { p.file_base64 = fr.file_base64; p.file_name = fr.file_name; p.mime_type = fr.mime_type; }
+        API.saveMateri(p).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
+      });
     } else if (fid === 'apTgsForm') {
       API.saveTugas({ kelas_id: String(fd.get('kelas_id') || ''), mapel_id: String(fd.get('mapel_id') || ''), judul: String(fd.get('judul') || '').trim(), tenggat: String(fd.get('tenggat') || ''), instruksi: String(fd.get('instruksi') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
     } else if (fid === 'apSubmitTgsForm') {
-      API.submitTugas({ tugas_id: form.getAttribute('data-id'), catatan_siswa: String(fd.get('catatan_siswa') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
+      var tgsFileInp = form.elements.file_tugas;
+      var tgsFile = (tgsFileInp && tgsFileInp.files && tgsFileInp.files[0]) ? tgsFileInp.files[0] : null;
+      readFileAsBase64(tgsFile).then(function (fr) {
+        if (!fr.ok) { done(); return toast(fr.message); }
+        var p = { tugas_id: form.getAttribute('data-id'), catatan_siswa: String(fd.get('catatan_siswa') || '').trim() };
+        if (!fr.empty) { p.file_base64 = fr.file_base64; p.file_name = fr.file_name; p.mime_type = fr.mime_type; }
+        if (!p.catatan_siswa && fr.empty) { done(); return toast('Isi jawaban/tautan atau pilih file tugas (maks. 2 MB).'); }
+        API.submitTugas(p).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
+      });
     } else if (isGradeSub) {
       API.gradeTugas({ submission_id: form.getAttribute('data-id'), nilai: Number(fd.get('nilai')) || 0 }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAcademic(state, API); });
     } else if (fid === 'apMsgForm') {
