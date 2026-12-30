@@ -24,15 +24,17 @@
 
   /* ==================== EXCEL HELPERS (SheetJS Integration) ==================== */
   /* ==================== EXCEL HELPERS (Multi-Column Native) ==================== */
+  /* ==================== EXCEL HELPERS (Anti-Corrupt & Multi-Column) ==================== */
   var LMS_EXCEL = {
-    hasLibrary: function () { return typeof XLSX !== 'undefined'; },
+    hasLibrary: function () { 
+      return typeof XLSX !== 'undefined' && typeof XLSX.utils !== 'undefined'; 
+    },
 
     downloadXlsx: function (filename, sheetName, headers, rows) {
-      // 1. Jika SheetJS aktif, buat file .xlsx murni dengan kolom A, B, C terpisah
+      // 1. Jika SheetJS aktif: Buat .xlsx asli (Binary ZIP)
       if (this.hasLibrary()) {
         try {
           var wb = XLSX.utils.book_new();
-          // Pastikan semua nilai berupa teks agar leading zero (00123...) tidak hilang
           var wsData = [headers.map(function (h) { return String(h); })];
           rows.forEach(function (r) {
             wsData.push(headers.map(function (_, idx) {
@@ -40,9 +42,7 @@
             }));
           });
 
-          var ws = XLSX.utils.aoa_to_sheet(wsData, { cellDates: false });
-
-          // Format lebar kolom otomatis
+          var ws = XLSX.utils.aoa_to_sheet(wsData);
           ws['!cols'] = headers.map(function (h, i) {
             var maxL = String(h).length;
             rows.forEach(function (r) {
@@ -53,51 +53,39 @@
           });
 
           XLSX.utils.book_append_sheet(wb, ws, (sheetName || 'Template').slice(0, 31));
-          XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : (filename + '.xlsx'));
+          var fn = filename.replace(/\.(xls|csv)$/i, '') + '.xlsx';
+          XLSX.writeFile(wb, fn);
           return;
         } catch (err) {
-          console.warn('Gagal buat XLSX via SheetJS, beralih ke SpreadsheetML...', err);
+          console.warn('Gagal memproses XLSX, beralih ke CSV terpisah kolom...', err);
         }
       }
 
-      // 2. FALLBACK ANDALAN: SpreadsheetML (.xls).
-      // Terbuka otomatis di Excel ke Kolom A, B, C, D asli tanpa bergantung regional delimiter komputer.
-      this.downloadSpreadsheetML(filename.replace(/\.xlsx$/i, '.xls'), sheetName, headers, rows);
+      // 2. FALLBACK RESMI EXCEL: CSV dengan direktif "sep=," di baris pertama.
+      // Ini memaksa Excel Windows (format regional Indonesia sekalipun)
+      // memecah data ke Kolom A, B, C, D tanpa peringatan corrupt.
+      this.downloadCleanCsv(filename.replace(/\.(xlsx|xls)$/i, '.csv'), headers, rows);
     },
 
-    downloadSpreadsheetML: function (filename, sheetName, headers, rows) {
-      var xml = '<?xml version="1.0" encoding="UTF-8"?>\r\n' +
-        '<?mso-application progid="Excel.Sheet"?>\r\n' +
-        '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"\r\n' +
-        ' xmlns:o="urn:schemas-microsoft-com:office:office"\r\n' +
-        ' xmlns:x="urn:schemas-microsoft-com:office:excel"\r\n' +
-        ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\r\n' +
-        '<Worksheet ss:Name="' + (sheetName || 'Sheet1').replace(/[^\w\s-]/g, '') + '">\r\n' +
-        '<Table>\r\n';
+    downloadCleanCsv: function (filename, headers, rows) {
+      function escCell(v) {
+        var str = String(v == null ? '' : v).replace(/"/g, '""');
+        return '"' + str + '"';
+      }
+      // "sep=," adalah standar Microsoft Excel agar otomatis terpisah per kolom
+      var content = 'sep=,\r\n' +
+        headers.map(escCell).join(',') + '\r\n' +
+        rows.map(function (r) {
+          return headers.map(function (_, i) {
+            return escCell(r[i]);
+          }).join(',');
+        }).join('\r\n');
 
-      // Header Kolom (A, B, C, ...)
-      xml += '<Row ss:StyleID="Default">\r\n';
-      headers.forEach(function (h) {
-        xml += '<Cell><Data ss:Type="String">' + esc(h) + '</Data></Cell>\r\n';
-      });
-      xml += '</Row>\r\n';
-
-      // Baris Data
-      rows.forEach(function (r) {
-        xml += '<Row>\r\n';
-        headers.forEach(function (_, idx) {
-          var val = r[idx] != null ? String(r[idx]) : '';
-          xml += '<Cell><Data ss:Type="String">' + esc(val) + '</Data></Cell>\r\n';
-        });
-        xml += '</Row>\r\n';
-      });
-
-      xml += '</Table>\r\n</Worksheet>\r\n</Workbook>';
-
-      var blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
-      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      var blob = new Blob(['\uFEFF' + content], { type: 'text/csv;charset=utf-8;' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
       a.href = url;
-      a.download = filename.endsWith('.xls') ? filename : (filename + '.xls');
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -105,32 +93,39 @@
     },
 
     parseWorkbook: function (file, callback) {
-      if (!this.hasLibrary()) {
-        return callback(new Error('Pustaka SheetJS belum termuat. Periksa koneksi internet Anda.'));
-      }
-      var reader = new FileReader();
-      reader.onload = function (e) {
-        try {
-          var data = new Uint8Array(e.target.result);
-          var wb = XLSX.read(data, { type: 'array', raw: true });
-          var sheetName = wb.SheetNames[0];
-          var ws = wb.Sheets[sheetName];
-          var json = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
-          var normalized = json.map(function (row) {
-            var o = {};
-            Object.keys(row).forEach(function (k) {
-              var cleanKey = k.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '');
-              o[cleanKey] = typeof row[k] === 'string' ? row[k].trim() : String(row[k]);
+      if (this.hasLibrary()) {
+        var reader = new FileReader();
+        reader.onload = function (e) {
+          try {
+            var data = new Uint8Array(e.target.result);
+            var wb = XLSX.read(data, { type: 'array' });
+            var ws = wb.Sheets[wb.SheetNames[0]];
+            var json = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+            var normalized = json.map(function (row) {
+              var o = {};
+              Object.keys(row).forEach(function (k) {
+                var cleanKey = k.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '');
+                o[cleanKey] = typeof row[k] === 'string' ? row[k].trim() : String(row[k]);
+              });
+              return o;
             });
-            return o;
-          });
-          callback(null, normalized);
-        } catch (err) {
-          callback(err);
-        }
-      };
-      reader.onerror = function (e) { callback(e); };
-      reader.readAsArrayBuffer(file);
+            callback(null, normalized);
+          } catch (err) {
+            callback(err);
+          }
+        };
+        reader.onerror = function (e) { callback(e); };
+        reader.readAsArrayBuffer(file);
+      } else {
+        // Fallback baca CSV sederhana jika pustaka belum termuat
+        var txtReader = new FileReader();
+        txtReader.onload = function (e) {
+          var rows = parseCsvRows(e.target.result);
+          callback(null, rows);
+        };
+        txtReader.onerror = function (e) { callback(e); };
+        txtReader.readAsText(file);
+      }
     }
   };
 
