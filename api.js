@@ -72,7 +72,7 @@ window.LMS_API = (function () {
   function sendOnce(action, payload, opts) {
     var cfg = window.LMS_CONFIG || {};
     var transport = pickTransport(action);
-    var timeoutMs = Number(cfg.REQUEST_TIMEOUT_MS) || 20000;
+    var timeoutMs = (payload && payload.file_base64) ? 60000 : (Number(cfg.REQUEST_TIMEOUT_MS) || 20000);
     var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs) : null;
 
@@ -264,6 +264,9 @@ window.LMS_API = (function () {
     listModulAjar: function () { return call('listModulAjar', {}); },
     generateModuleAI: function (d) { return call('generateModuleAI', d || {}); },
     saveTeacherGeminiKey: function (apiKey) { return call('saveTeacherGeminiKey', { api_key: apiKey }, { noCache: true }); },
-    deleteTeacherGeminiKey: function () { return call('deleteTeacherGeminiKey', {}, { noCache: true }); }
+    deleteTeacherGeminiKey: function () { return call('deleteTeacherGeminiKey', {}, { noCache: true }); },
+    saveTeacherDriveFolder: function (folderUrl) { return call('saveTeacherDriveFolder', { folder_url: folderUrl }, { noCache: true }); },
+    resetTeacherDriveFolder: function (guruId) { return call('resetTeacherDriveFolder', { guru_id: guruId || '' }, { noCache: true }); },
+    getTeacherDriveStatus: function () { return call('getTeacherDriveStatus', {}, { noCache: true }); }
   };
 })();
