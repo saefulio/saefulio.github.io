@@ -1,5 +1,5 @@
 /**
- * mod-biodata-admin.js — Data Siswa, Data Anak, Akun, Kelas/TA, Program & Pengaturan (v8.4 Lengkap + ExcelJS)
+ * mod-biodata-admin.js — Data Siswa, Data Anak, Akun, Kelas/TA, Program & Pengaturan (v8.11 Utuh)
  */
 (function () {
   'use strict';
@@ -31,13 +31,11 @@
     downloadXlsx: function (filename, sheetName, headers, rows) {
       var fn = filename.replace(/\.(xls|csv)$/i, '') + '.xlsx';
 
-      // 1. PRIORITAS UTAMA: ExcelJS (Benar-benar menulis format kolom Text '@' asli di Excel)
       if (typeof ExcelJS !== 'undefined' && typeof ExcelJS.Workbook === 'function') {
         try {
           var wb = new ExcelJS.Workbook();
           var ws = wb.addWorksheet((sheetName || 'Template').slice(0, 31));
 
-          // Kunci seluruh kolom (baris 1 s/d bawah) sebagai Text ('@'), kecuali no_absen
           ws.columns = headers.map(function (h, i) {
             var headerText = String(h);
             var isNumCol = (headerText.toLowerCase() === 'no_absen');
@@ -54,7 +52,6 @@
             };
           });
 
-          // Styling header agar rapi + freeze baris 1
           var headerRow = ws.getRow(1);
           headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
           headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D5EF0' } };
@@ -62,7 +59,6 @@
           headerRow.height = 24;
           ws.views = [{ state: 'frozen', ySplit: 1 }];
 
-          // Tulis data contoh
           rows.forEach(function (r) {
             var obj = {};
             headers.forEach(function (h, idx) {
@@ -97,7 +93,6 @@
         }
       }
 
-      // 2. Fallback kalau ExcelJS belum termuat
       toast('ExcelJS belum termuat! Pastikan script CDN ada di index.html lalu tekan Ctrl+F5.');
       if (this.hasLibrary()) {
         try {
@@ -152,30 +147,23 @@
         var str = String(val).trim();
         if (str.indexOf("'") === 0) str = str.substring(1).trim();
 
-        // Tangani notasi ilmiah dari Excel (misal 1.98E+17)
         if (/^[0-9]+(\.[0-9]+)?e\+[0-9]+$/i.test(str)) {
           try { str = Number(str).toLocaleString('fullwide', { useGrouping: false }); } catch (e) {}
         }
-        // Hapus pemisah ribuan
         if (/^\d{1,3}(,\d{3})+$/.test(str) || /^\d{1,3}(\.\d{3})+$/.test(str)) {
           str = str.replace(/[,\.]/g, '');
         }
 
-        // Auto-fix No. HP jika terpotong
         if (cleanKey === 'no_hp' || cleanKey === 'no_hp_ortu' || cleanKey === 'no_hp_siswa') {
           if (/^8\d{8,12}$/.test(str)) return '0' + str;
           if (/^628\d{8,12}$/.test(str)) return '0' + str.slice(2);
         }
-
-        // Auto-fix NISN (10 digit)
         if (cleanKey === 'nisn') {
           if (/^\d{5,9}$/.test(str)) {
             while (str.length < 10) str = '0' + str;
             return str;
           }
         }
-
-        // Auto-fix Identifier (NISN / No HP)
         if (cleanKey === 'identifier') {
           if (/^8\d{8,12}$/.test(str)) return '0' + str;
           if (/^628\d{8,12}$/.test(str)) return '0' + str.slice(2);
@@ -185,7 +173,6 @@
             return str;
           }
         }
-        
         if (cleanKey === 'peran') {
           return str.toUpperCase().replace(/\s+/g, '_');
         }
@@ -208,7 +195,6 @@
             var ws = wb.Sheets[wb.SheetNames[0]];
             var json = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
 
-            // Buang baris kosong yang belum diisi
             var filledRows = json.filter(function (row) {
               return Object.keys(row).some(function (k) {
                 return String(row[k] || '').trim() !== '';
@@ -221,13 +207,11 @@
               Object.keys(row).forEach(function (k) {
                 if (normalizeKeyName(k) === 'peran') detectedRole = String(row[k] || '').trim();
               });
-
               Object.keys(row).forEach(function (k) {
                 var cleanKey = normalizeKeyName(k);
                 var rawVal = typeof row[k] === 'string' ? row[k].trim() : String(row[k]);
                 o[cleanKey] = cleanVal(cleanKey, rawVal, detectedRole);
               });
-
               if (o.nama_siswa && !o.nama_lengkap) o.nama_lengkap = o.nama_siswa;
               if (o.nama_lengkap && !o.nama_siswa) o.nama_siswa = o.nama_lengkap;
               return o;
@@ -288,14 +272,6 @@
       for (var k = 0; k < hdr.length; k++) o[hdr[k]] = c[k] != null ? c[k] : '';
       return o;
     });
-  }
-
-  function downloadCsv(fn, hdr, rows) {
-    var lines = [hdr.map(safeCsvCell).join(',')].concat(rows.map(function (r) { return r.map(safeCsvCell).join(','); }));
-    var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-    var url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = fn; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
   function alertBox(k, m) {
@@ -866,7 +842,6 @@
   M._handleClick = function (act, el, evt, state, API) {
     if (act.indexOf('ba-') !== 0) { if (typeof prevClick === 'function') prevClick(act, el, evt, state, API); return; }
 
-    // Impor Akun Excel
     if (act === 'ba-akun-dl-template') {
       var headers = ['peran', 'identifier', 'nama_lengkap', 'no_hp', 'email', 'nis', 'nisn', 'nisn_anak'];
       var sampleRows = [
@@ -885,10 +860,7 @@
       var credHdrs = ['ID', 'Peran', 'Nama Lengkap', 'ID Login', 'Sandi Sementara'];
       var credData = ms.akun.lastImport.map(function (c) { return [c.id, c.peran, c.nama_lengkap, c.identifier, c.temp_password]; });
       LMS_EXCEL.downloadXlsx('kredensial-impor-akun.xlsx', 'Kredensial', credHdrs, credData);
-    }
-
-    // Impor Naik Kelas & Rombel Excel
-    else if (act === 'ba-promote-dl-template') {
+    } else if (act === 'ba-promote-dl-template') {
       var pHeaders = ['identifier', 'nama_siswa', 'kelas_tujuan', 'tingkat', 'no_absen'];
       var pSample = [
         ['0098112233', 'Budi Santoso', '8A', '8', 1],
@@ -901,10 +873,7 @@
     } else if (act === 'ba-promote-excel-open') {
       ms.master.excelPromoteRows = [];
       openModal({ kind: 'ba_promote_excel' });
-    }
-
-    // CRUD & Filter Biasa
-    else if (act === 'ba-bio-refresh') {
+    } else if (act === 'ba-bio-refresh') {
       loadBiodataList(state, API, true);
     } else if (act === 'ba-bio-filter') {
       var bs = document.getElementById('baBioSearch'), bst = document.getElementById('baBioStatus'), bk = document.getElementById('baBioKelas');
@@ -922,8 +891,9 @@
       var as = document.getElementById('baAkunSearch'), ap = document.getElementById('baAkunPeran'), ast = document.getElementById('baAkunStatus');
       if (as) ms.akun.search = as.value.trim(); if (ap) ms.akun.peran = ap.value; if (ast) ms.akun.status = ast.value;
       if (ms.akun.loaded) { applyAkunFilter(); rerender(true); } else loadAccounts(state, API, true);
-    } else if (act === 'ba-akun-new') { openModal({ kind: 'ba_akun_form', user: null }); }
-    else if (act === 'ba-akun-edit') {
+    } else if (act === 'ba-akun-new') {
+      openModal({ kind: 'ba_akun_form', user: null });
+    } else if (act === 'ba-akun-edit') {
       var u = ms.akun.items.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
       if (u) openModal({ kind: 'ba_akun_form', user: u });
     } else if (act === 'ba-role-toggle') {
@@ -940,34 +910,41 @@
       API.deactivateAccount(el.getAttribute('data-id'), 'Dinonaktifkan Admin').then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAccounts(state, API, true); });
     } else if (act === 'ba-akun-react') {
       API.reactivateAccount(el.getAttribute('data-id')).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAccounts(state, API, true); });
-    } else if (act === 'ba-akun-del') { openModal({ kind: 'ba_akun_del', id: el.getAttribute('data-id') }); }
-    else if (act === 'ba-copy-wa') {
+    } else if (act === 'ba-akun-del') {
+      openModal({ kind: 'ba_akun_del', id: el.getAttribute('data-id') });
+    } else if (act === 'ba-copy-wa') {
       var ta = document.getElementById('baWaText');
       if (ta && navigator.clipboard) navigator.clipboard.writeText(ta.value).then(function () { toast('Pesan WhatsApp tersalin.'); });
-    } else if (act === 'ba-master-tab') { ms.master.subTab = el.getAttribute('data-tab') || 'ta'; rerender(true); }
-    else if (act === 'ba-master-refresh') { loadMaster(state, API, ms.master.selectedTaId, true); }
-    else if (act === 'ba-ta-new') { openModal({ kind: 'ba_ta_form', ta: null }); }
-    else if (act === 'ba-ta-edit') {
+    } else if (act === 'ba-master-tab') {
+      ms.master.subTab = el.getAttribute('data-tab') || 'ta'; rerender(true);
+    } else if (act === 'ba-master-refresh') {
+      loadMaster(state, API, ms.master.selectedTaId, true);
+    } else if (act === 'ba-ta-new') {
+      openModal({ kind: 'ba_ta_form', ta: null });
+    } else if (act === 'ba-ta-edit') {
       var tf = ((ms.master.data && ms.master.data.tahun_ajaran) || []).filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
       if (tf) openModal({ kind: 'ba_ta_form', ta: tf });
     } else if (act === 'ba-ta-activate') {
       API.switchTahunAjaran('ACTIVATE', { tahun_ajaran_id: el.getAttribute('data-id') }).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadMaster(state, API, '', true); });
-    } else if (act === 'ba-kelas-new') { openModal({ kind: 'ba_kelas_form', kelas: null }); }
-    else if (act === 'ba-kelas-edit') {
+    } else if (act === 'ba-kelas-new') {
+      openModal({ kind: 'ba_kelas_form', kelas: null });
+    } else if (act === 'ba-kelas-edit') {
       var kf = ((ms.master.data && ms.master.data.kelas) || []).filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
       if (kf) openModal({ kind: 'ba_kelas_form', kelas: kf });
     } else if (act === 'ba-wali-assign') {
       openModal({ kind: 'ba_wali_form', id: el.getAttribute('data-id'), nama: el.getAttribute('data-nama'), wali_kelas_id: el.getAttribute('data-wali') });
-    } else if (act === 'ba-enroll-new') { openModal({ kind: 'ba_enroll_form' }); }
-    else if (act === 'ba-mapel-new') { openModal({ kind: 'ba_mapel_form', mapel: null }); }
-    else if (act === 'ba-mapel-edit') {
+    } else if (act === 'ba-enroll-new') {
+      openModal({ kind: 'ba_enroll_form' });
+    } else if (act === 'ba-mapel-new') {
+      openModal({ kind: 'ba_mapel_form', mapel: null });
+    } else if (act === 'ba-mapel-edit') {
       var mf = ((ms.master.data && ms.master.data.mapel) || []).filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
       if (mf) openModal({ kind: 'ba_mapel_form', mapel: mf });
-    } else if (act === 'ba-pk-new') { openModal({ kind: 'ba_pk_form' }); }
-
-    // Program Sekolah & Logo Pengaturan
-    else if (act === 'ba-prg-new') { openModal({ kind: 'ba_prg_form', program: null }); }
-    else if (act === 'ba-prg-edit') {
+    } else if (act === 'ba-pk-new') {
+      openModal({ kind: 'ba_pk_form' });
+    } else if (act === 'ba-prg-new') {
+      openModal({ kind: 'ba_prg_form', program: null });
+    } else if (act === 'ba-prg-edit') {
       var pf = ms.prgMaster.items.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
       if (pf) openModal({ kind: 'ba_prg_form', program: pf });
     } else if (act === 'ba-prg-del') {
@@ -987,14 +964,10 @@
     if (e.target && e.target.id === 'baMasterTaSel') {
       ms.master.selectedTaId = e.target.value;
       loadMaster(core().state, core().API, e.target.value, true);
-    }
     } else if (e.target && e.target.id === 'baAkunRoleSel') {
       var box = document.getElementById('baAnakBox');
       if (box) box.classList.toggle('hidden', e.target.value !== 'ORANG_TUA');
-    }
-
-    // Upload & Kompres Logo Sekolah
-    else if (e.target && e.target.id === 'baLogoFile') {
+    } else if (e.target && e.target.id === 'baLogoFile') {
       var file = e.target.files && e.target.files[0];
       if (!file) return;
       var reader = new FileReader();
@@ -1015,10 +988,7 @@
         img.src = ev.target.result;
       };
       reader.readAsDataURL(file);
-    }
-
-    // Parser File Excel Akun
-    else if (e.target && e.target.id === 'baAkunFileInput') {
+    } else if (e.target && e.target.id === 'baAkunFileInput') {
       var f = e.target.files && e.target.files[0];
       var prevBox = document.getElementById('baAkunFilePreview');
       var sBtn = document.getElementById('baAkunSubmitBtn');
@@ -1034,15 +1004,12 @@
           prevBox.style.display = 'block';
           prevBox.innerHTML = '<div class="alert-box is-ok" style="font-size:12px;">' +
             '<strong>' + rows.length + ' baris akun</strong> berhasil dibaca dari file Excel.<br>' +
-            'Contoh baris 1: Peran: <code>' + esc(rows[0].peran || 'SISWA') + '</code> | ID: <code>' + esc(rows[0].identifier || rows[0].nisn || '-') + '</code> | Nama: <strong>' + esc(rows[0].nama_lengkap || '-') + '</strong>' +
+            'Contoh baris 1: Peran: <code>' + esc(roleLabel(rows[0].peran || 'SISWA')) + '</code> | ID: <code>' + esc(rows[0].identifier || rows[0].nisn || '-') + '</code> | Nama: <strong>' + esc(rows[0].nama_lengkap || '-') + '</strong>' +
             '</div>';
         }
         if (sBtn) sBtn.disabled = false;
       });
-    }
-
-    // Parser File Excel Naik Kelas / Rombel
-    else if (e.target && e.target.id === 'baPromoteFileInput') {
+    } else if (e.target && e.target.id === 'baPromoteFileInput') {
       var pf = e.target.files && e.target.files[0];
       var pPrev = document.getElementById('baPromoteFilePreview');
       var pBtn = document.getElementById('baPromoteSubmitBtn');
@@ -1066,8 +1033,7 @@
     }
   });
 
-  /* ==================== FORM SUBMITS ==================== */
-document.addEventListener('input', function (e) {
+  document.addEventListener('input', function (e) {
     if (!e.target || e.target.id !== 'baAnakSearch') return;
     var q = String(e.target.value || '').trim().toLowerCase();
     var items = document.querySelectorAll('#baAnakBox .ba-anak-item');
@@ -1078,6 +1044,9 @@ document.addEventListener('input', function (e) {
       lbl.style.display = show ? 'flex' : 'none';
     });
   });
+
+  /* ==================== FORM SUBMITS ==================== */
+
   var prevSubmit = M._handleSubmit;
   M._handleSubmit = function (form, state, API) {
     var fid = form.id || '';
@@ -1118,7 +1087,7 @@ document.addEventListener('input', function (e) {
         done();
         if (r && r.ok) {
           loadMaster(state, API, targetTa, true);
-          openModal({ kind: 'ba_promote_result', processed: r.processed, kelas_baru: r.kelas_baru, errors: r.errors });
+          openModal({ kind: 'ba_promote_result', processed: r.processed, kelas_baru: r.kelas_baru, graduated: r.graduated, errors: r.errors });
         } else {
           var pPrevErr = document.getElementById('baPromoteFilePreview');
           var errMsg = (r && ((r.code ? '[' + r.code + '] ' : '') + (r.message || 'Gagal memproses kenaikan kelas.'))) || 'Gagal memproses kenaikan kelas.';
