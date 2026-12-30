@@ -327,9 +327,9 @@
 
   function initMs() {
     return {
-      bio: { loading: false, loaded: false, error: '', data: null, search: '', status: '', kelasId: '' },
+      bio: { loading: false, loaded: false, error: '', data: null, allItems: [], search: '', status: '', kelasId: '' },
       bioAnak: { loading: false, loaded: false, error: '', data: null, lastSid: '' },
-      akun: { loading: false, loaded: false, error: '', items: [], siswaAll: [], search: '', peran: '', status: '', lastImport: null, excelParsedRows: [] },
+      akun: { loading: false, loaded: false, error: '', items: [], allItems: [], siswaAll: [], search: '', peran: '', status: '', lastImport: null, excelParsedRows: [] },
       master: { loading: false, loaded: false, error: '', data: null, subTab: 'ta', selectedTaId: '', guruList: [], siswaList: [], excelPromoteRows: [] },
       prgMaster: { loading: false, loaded: false, error: '', items: [] },
       settings: { loading: false, loaded: false, error: '', data: null }
@@ -338,19 +338,78 @@
   var ms = initMs();
   M._resets.push(function () { ms = initMs(); });
 
-  function loadBiodataList(state, API) {
+  function apiGetCached(action, payload) {
+    var raw = window.LMS_API;
+    return (raw && typeof raw.getCached === 'function') ? raw.getCached(action, payload || {}) : null;
+  }
+  function callFresh(action, payload, fallbackFn) {
+    var raw = window.LMS_API;
+    return (raw && typeof raw.call === 'function')
+      ? raw.call(action, payload || {}, { noCache: true })
+      : fallbackFn();
+  }
+  function applyBioFilter() {
+    var q = String(ms.bio.search || '').trim().toLowerCase();
+    var st = String(ms.bio.status || '').toUpperCase();
+    var kid = String(ms.bio.kelasId || '');
+    var filtered = (ms.bio.allItems || []).filter(function (i) {
+      if (st && String(i.status_lengkap || '').toUpperCase() !== st) return false;
+      if (kid && String(i.kelas_id || '') !== kid) return false;
+      if (q) {
+        var hay = ((i.nama_siswa || '') + ' ' + (i.nis || '') + ' ' + (i.nisn || '')).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+    var lengkap = filtered.filter(function (i) { return String(i.status_lengkap || '').toUpperCase() === 'LENGKAP'; }).length;
+    ms.bio.data = { ok: true, items: filtered, kpi: { total: filtered.length, lengkap: lengkap, belum_lengkap: filtered.length - lengkap } };
+  }
+  function applyAkunFilter() {
+    var q = String(ms.akun.search || '').trim().toLowerCase();
+    var pr = String(ms.akun.peran || '').toUpperCase();
+    var st = String(ms.akun.status || '').toUpperCase();
+    ms.akun.items = (ms.akun.allItems || []).filter(function (u) {
+      if (pr && String(u.peran || '').toUpperCase() !== pr) return false;
+      if (st && String(u.status_akun || '').toUpperCase() !== st) return false;
+      if (q) {
+        var hay = ((u.nama_lengkap || '') + ' ' + (u.identifier || '') + ' ' + (u.email || '') + ' ' + (u.id || '')).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function loadBiodataList(state, API, force) {
     if (ms.bio.loading) return;
+    if (!force && ms.bio.loaded) return;
+    if (!ms.bio.loaded) {
+      var hit = apiGetCached('getBiodataList', {});
+      if (hit && hit.ok) {
+        ms.bio.allItems = hit.items || [];
+        applyBioFilter();
+        ms.bio.loaded = true;
+        rerender(true);
+      }
+    }
     ms.bio.loading = true; ms.bio.error = '';
-    API.getBiodataList({ search: ms.bio.search, status_lengkap: ms.bio.status, kelas_id: ms.bio.kelasId }).then(function (r) {
+    var req = force
+      ? callFresh('getBiodataList', {}, function () { return API.getBiodataList({}); })
+      : API.getBiodataList({});
+    req.then(function (r) {
       ms.bio.loading = false;
-      if (r && r.ok) { ms.bio.data = r; ms.bio.loaded = true; } else ms.bio.error = (r && r.message) || 'Gagal memuat data siswa.';
+      if (r && r.ok) {
+        ms.bio.allItems = r.items || [];
+        applyBioFilter();
+        ms.bio.loaded = true;
+      } else if (!ms.bio.loaded) ms.bio.error = (r && r.message) || 'Gagal memuat data siswa.';
       rerender(true);
     });
   }
-  function loadBioAnak(state, API) {
+  function loadBioAnak(state, API, force) {
     var anak = typeof core().getActiveAnak === 'function' ? core().getActiveAnak() : null;
     var sid = anak ? (anak.id || anak.siswa_id || '') : '';
     if (!sid || ms.bioAnak.loading) return;
+    if (!force && ms.bioAnak.loaded && ms.bioAnak.lastSid === sid) return;
     ms.bioAnak.loading = true; ms.bioAnak.error = ''; ms.bioAnak.lastSid = sid;
     API.getBiodata(sid).then(function (r) {
       ms.bioAnak.loading = false;
@@ -358,30 +417,55 @@
       rerender(true);
     });
   }
-  function loadAccounts(state, API) {
+  function loadAccounts(state, API, force) {
     if (ms.akun.loading) return;
-    ms.akun.loading = true; ms.akun.error = '';
-    var needExtraSiswa = (!ms.akun.siswaAll.length && (ms.akun.peran || ms.akun.status || ms.akun.search));
-    var reqs = [API.listAccounts({ search: ms.akun.search, peran: ms.akun.peran, status_akun: ms.akun.status })];
-    if (needExtraSiswa) reqs.push(API.listAccounts({ peran: 'SISWA', status_akun: 'AKTIF' }));
-    Promise.all(reqs).then(function (arr) {
-      ms.akun.loading = false;
-      if (arr[0] && arr[0].ok) {
-        ms.akun.items = arr[0].items || [];
+    if (!force && ms.akun.loaded) return;
+    if (!ms.akun.loaded) {
+      var hit = apiGetCached('listAccounts', {});
+      if (hit && hit.ok) {
+        ms.akun.allItems = hit.items || [];
+        ms.akun.siswaAll = ms.akun.allItems.filter(function (u) { return u.peran === 'SISWA' && u.status_akun === 'AKTIF'; });
+        applyAkunFilter();
         ms.akun.loaded = true;
-        if (!ms.akun.peran && !ms.akun.status && !ms.akun.search) {
-          ms.akun.siswaAll = ms.akun.items.filter(function (u) { return u.peran === 'SISWA' && u.status_akun === 'AKTIF'; });
-        }
-      } else ms.akun.error = (arr[0] && arr[0].message) || 'Gagal memuat akun.';
-      if (arr[1] && arr[1].ok) ms.akun.siswaAll = arr[1].items || [];
+        rerender(true);
+      }
+    }
+    ms.akun.loading = true; ms.akun.error = '';
+    var req = force
+      ? callFresh('listAccounts', {}, function () { return API.listAccounts({}); })
+      : API.listAccounts({});
+    req.then(function (res) {
+      ms.akun.loading = false;
+      if (res && res.ok) {
+        ms.akun.allItems = res.items || [];
+        ms.akun.siswaAll = ms.akun.allItems.filter(function (u) { return u.peran === 'SISWA' && u.status_akun === 'AKTIF'; });
+        applyAkunFilter();
+        ms.akun.loaded = true;
+      } else if (!ms.akun.loaded) ms.akun.error = (res && res.message) || 'Gagal memuat akun.';
       rerender(true);
     });
   }
-  function loadMaster(state, API, taId) {
+  function loadMaster(state, API, taId, force) {
     if (ms.master.loading) return;
-    ms.master.loading = true; ms.master.error = '';
     var tTa = taId !== undefined ? taId : ms.master.selectedTaId;
-    API.getMasterOverview(tTa || '').then(function (ov) {
+    var effectiveForce = !!force || (taId !== undefined && taId !== ms.master.selectedTaId);
+    if (!effectiveForce && ms.master.loaded) return;
+    if (!ms.master.loaded || effectiveForce) {
+      var hit = apiGetCached('getMasterOverview', { tahun_ajaran_id: tTa || '' });
+      if (hit && hit.ok) {
+        ms.master.data = hit;
+        ms.master.selectedTaId = hit.selected_ta_id || '';
+        ms.master.guruList = hit.guru_list || [];
+        ms.master.siswaList = hit.siswa_list || [];
+        ms.master.loaded = true;
+        rerender(true);
+      }
+    }
+    ms.master.loading = true; ms.master.error = '';
+    var req = force
+      ? callFresh('getMasterOverview', { tahun_ajaran_id: tTa || '' }, function () { return API.getMasterOverview(tTa || ''); })
+      : API.getMasterOverview(tTa || '');
+    req.then(function (ov) {
       ms.master.loading = false;
       if (ov && ov.ok) {
         ms.master.data = ov;
@@ -389,25 +473,41 @@
         ms.master.guruList = ov.guru_list || [];
         ms.master.siswaList = ov.siswa_list || [];
         ms.master.loaded = true;
-      } else ms.master.error = (ov && ov.message) || 'Gagal memuat master.';
+      } else if (!ms.master.loaded) ms.master.error = (ov && ov.message) || 'Gagal memuat master.';
       rerender(true);
     });
   }
-  function loadProgramsMaster(state, API) {
+  function loadProgramsMaster(state, API, force) {
     if (ms.prgMaster.loading) return;
+    if (!force && ms.prgMaster.loaded) return;
+    if (!ms.prgMaster.loaded) {
+      var hit = apiGetCached('listPrograms', { tahun_ajaran_id: '' });
+      if (hit && hit.ok) { ms.prgMaster.items = hit.items || []; ms.prgMaster.loaded = true; rerender(true); }
+    }
     ms.prgMaster.loading = true; ms.prgMaster.error = '';
-    API.listPrograms('').then(function (r) {
+    var req = force
+      ? callFresh('listPrograms', { tahun_ajaran_id: '' }, function () { return API.listPrograms(''); })
+      : API.listPrograms('');
+    req.then(function (r) {
       ms.prgMaster.loading = false;
-      if (r && r.ok) { ms.prgMaster.items = r.items || []; ms.prgMaster.loaded = true; } else ms.prgMaster.error = (r && r.message) || 'Gagal memuat program.';
+      if (r && r.ok) { ms.prgMaster.items = r.items || []; ms.prgMaster.loaded = true; } else if (!ms.prgMaster.loaded) ms.prgMaster.error = (r && r.message) || 'Gagal memuat program.';
       rerender(true);
     });
   }
-  function loadSettings(state, API) {
+  function loadSettings(state, API, force) {
     if (ms.settings.loading) return;
+    if (!force && ms.settings.loaded) return;
+    if (!ms.settings.loaded) {
+      var hit = apiGetCached('getSettings', {});
+      if (hit && hit.ok) { ms.settings.data = hit.settings || {}; ms.settings.loaded = true; rerender(true); }
+    }
     ms.settings.loading = true; ms.settings.error = '';
-    API.getSettings().then(function (r) {
+    var req = force
+      ? callFresh('getSettings', {}, function () { return API.getSettings(); })
+      : API.getSettings();
+    req.then(function (r) {
       ms.settings.loading = false;
-      if (r && r.ok) { ms.settings.data = r.settings || {}; ms.settings.loaded = true; } else ms.settings.error = (r && r.message) || 'Gagal memuat pengaturan.';
+      if (r && r.ok) { ms.settings.data = r.settings || {}; ms.settings.loaded = true; } else if (!ms.settings.loaded) ms.settings.error = (r && r.message) || 'Gagal memuat pengaturan.';
       rerender(true);
     });
   }
@@ -420,7 +520,7 @@
       if (!ms.bio.loaded && !ms.bio.loading && !ms.bio.error) setTimeout(function () { loadBiodataList(s, A); }, 0);
       var d = ms.bio.data, kpi = (d && d.kpi) || { total: 0, lengkap: 0, belum_lengkap: 0 }, items = (d && d.items) || [];
       var kOpts = [], seenK = {};
-      items.forEach(function (i) { if (i.kelas_id && !seenK[i.kelas_id]) { seenK[i.kelas_id] = 1; kOpts.push({ id: i.kelas_id, nama: i.nama_kelas }); } });
+      (ms.bio.allItems.length ? ms.bio.allItems : items).forEach(function (i) { if (i.kelas_id && !seenK[i.kelas_id]) { seenK[i.kelas_id] = 1; kOpts.push({ id: i.kelas_id, nama: i.nama_kelas }); } });
       return '<div class="view-enter"><div class="page-head"><div><h1 class="page-title">Data Siswa</h1><p class="page-sub">12 field biodata lengkap dengan penguncian NIS/NISN/Nama bagi Orang Tua.</p></div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-outline btn-sm" data-action="ba-bio-export">Ekspor Excel/CSV</button><button type="button" class="btn btn-primary btn-sm" data-action="ba-bio-refresh">Muat Ulang</button></div></div>' +
         (ms.bio.error ? alertBox('error', ms.bio.error) : '') +
@@ -804,10 +904,13 @@
     }
 
     // CRUD & Filter Biasa
-    else if (act === 'ba-bio-refresh' || act === 'ba-bio-filter') {
+    else if (act === 'ba-bio-refresh') {
+      loadBiodataList(state, API, true);
+    } else if (act === 'ba-bio-filter') {
       var bs = document.getElementById('baBioSearch'), bst = document.getElementById('baBioStatus'), bk = document.getElementById('baBioKelas');
       if (bs) ms.bio.search = bs.value.trim(); if (bst) ms.bio.status = bst.value; if (bk) ms.bio.kelasId = bk.value;
-      loadBiodataList(state, API);
+      if (ms.bio.loaded) { applyBioFilter(); rerender(true); } else loadBiodataList(state, API, true);
+    }
     } else if (act === 'ba-bio-export') {
       var items = (ms.bio.data && ms.bio.data.items) || [];
       if (!items.length) return toast('Tidak ada data.');
@@ -819,7 +922,8 @@
     } else if (act === 'ba-akun-filter') {
       var as = document.getElementById('baAkunSearch'), ap = document.getElementById('baAkunPeran'), ast = document.getElementById('baAkunStatus');
       if (as) ms.akun.search = as.value.trim(); if (ap) ms.akun.peran = ap.value; if (ast) ms.akun.status = ast.value;
-      loadAccounts(state, API);
+      if (ms.akun.loaded) { applyAkunFilter(); rerender(true); } else loadAccounts(state, API, true);
+    }
     } else if (act === 'ba-akun-new') { openModal({ kind: 'ba_akun_form', user: null }); }
     else if (act === 'ba-akun-edit') {
       var u = ms.akun.items.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
@@ -833,23 +937,23 @@
         else toast((r && r.message) || 'Gagal.');
       });
     } else if (act === 'ba-akun-unlock') {
-      API.unlockAccount(el.getAttribute('data-id')).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAccounts(state, API); });
+      API.unlockAccount(el.getAttribute('data-id')).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAccounts(state, API, true); });
     } else if (act === 'ba-akun-deact') {
-      API.deactivateAccount(el.getAttribute('data-id'), 'Dinonaktifkan Admin').then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAccounts(state, API); });
+      API.deactivateAccount(el.getAttribute('data-id'), 'Dinonaktifkan Admin').then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAccounts(state, API, true); });
     } else if (act === 'ba-akun-react') {
-      API.reactivateAccount(el.getAttribute('data-id')).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAccounts(state, API); });
+      API.reactivateAccount(el.getAttribute('data-id')).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAccounts(state, API, true); });
     } else if (act === 'ba-akun-del') { openModal({ kind: 'ba_akun_del', id: el.getAttribute('data-id') }); }
     else if (act === 'ba-copy-wa') {
       var ta = document.getElementById('baWaText');
       if (ta && navigator.clipboard) navigator.clipboard.writeText(ta.value).then(function () { toast('Pesan WhatsApp tersalin.'); });
     } else if (act === 'ba-master-tab') { ms.master.subTab = el.getAttribute('data-tab') || 'ta'; rerender(true); }
-    else if (act === 'ba-master-refresh') { loadMaster(state, API); }
+    else if (act === 'ba-master-refresh') { loadMaster(state, API, ms.master.selectedTaId, true); }
     else if (act === 'ba-ta-new') { openModal({ kind: 'ba_ta_form', ta: null }); }
     else if (act === 'ba-ta-edit') {
       var tf = ((ms.master.data && ms.master.data.tahun_ajaran) || []).filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
       if (tf) openModal({ kind: 'ba_ta_form', ta: tf });
     } else if (act === 'ba-ta-activate') {
-      API.switchTahunAjaran('ACTIVATE', { tahun_ajaran_id: el.getAttribute('data-id') }).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadMaster(state, API, ''); });
+      API.switchTahunAjaran('ACTIVATE', { tahun_ajaran_id: el.getAttribute('data-id') }).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadMaster(state, API, '', true); });
     } else if (act === 'ba-kelas-new') { openModal({ kind: 'ba_kelas_form', kelas: null }); }
     else if (act === 'ba-kelas-edit') {
       var kf = ((ms.master.data && ms.master.data.kelas) || []).filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
@@ -869,7 +973,7 @@
       var pf = ms.prgMaster.items.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
       if (pf) openModal({ kind: 'ba_prg_form', program: pf });
     } else if (act === 'ba-prg-del') {
-      API.deleteProgram(el.getAttribute('data-id')).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadProgramsMaster(state, API); });
+      API.deleteProgram(el.getAttribute('data-id')).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadProgramsMaster(state, API, true); });
     } else if (act === 'ba-logo-clear') {
       var li = document.getElementById('baLogoInp');
       var lf = document.getElementById('baLogoFile');
@@ -990,7 +1094,7 @@ document.addEventListener('input', function (e) {
         done();
         if (r && r.ok) {
           ms.akun.lastImport = r.credentials || [];
-          loadAccounts(state, API);
+          loadAccounts(state, API, true);
           openModal({ kind: 'ba_import_result', credentials: r.credentials, errors: r.errors });
         } else {
           toast((r && r.message) || 'Gagal impor akun.');
@@ -1014,7 +1118,7 @@ document.addEventListener('input', function (e) {
       promReq.then(function (r) {
         done();
         if (r && r.ok) {
-          loadMaster(state, API, targetTa);
+          loadMaster(state, API, targetTa, true);
           openModal({ kind: 'ba_promote_result', processed: r.processed, kelas_baru: r.kelas_baru, errors: r.errors });
         } else {
           var pPrevErr = document.getElementById('baPromoteFilePreview');
@@ -1031,7 +1135,7 @@ document.addEventListener('input', function (e) {
       BIO_FIELDS.forEach(function (f) { var inp = form.elements[f[0]]; if (inp && !inp.disabled) fields[f[0]] = String(inp.value || '').trim(); });
       API.updateBiodata(form.getAttribute('data-sid'), fields, '').then(function (r) {
         done(); toast((r && r.message) || 'Selesai.');
-        if (r && r.ok) { if (fid === 'baBioStaffForm') { closeModal(); loadBiodataList(state, API); } else loadBioAnak(state, API); }
+        if (r && r.ok) { if (fid === 'baBioStaffForm') { closeModal(); loadBiodataList(state, API, true); } else loadBioAnak(state, API, true); }
       });
     } else if (fid === 'baAkunForm') {
       var eid = form.getAttribute('data-id'), role = eid ? form.getAttribute('data-role') : String(fd.get('peran') || 'SISWA');
@@ -1039,31 +1143,31 @@ document.addEventListener('input', function (e) {
       if (role === 'ORANG_TUA') payload.anak_ids = fd.getAll('anak_ids');
       if (eid) {
         payload.id = eid;
-        API.updateAccount(payload).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAccounts(state, API); } });
+        API.updateAccount(payload).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAccounts(state, API, true); } });
       } else {
         payload.peran = role;
         API.createAccount(payload).then(function (r) {
           done();
-          if (r && r.ok) { loadAccounts(state, API); openModal({ kind: 'ba_cred_show', title: 'Akun Dibuat', temp_password: r.temp_password, wa_message: r.wa_message }); }
+          if (r && r.ok) { loadAccounts(state, API, true); openModal({ kind: 'ba_cred_show', title: 'Akun Dibuat', temp_password: r.temp_password, wa_message: r.wa_message }); }
           else toast((r && r.message) || 'Gagal.');
         });
       }
     } else if (fid === 'baAkunDelForm') {
-      API.deleteAccountPermanent(form.getAttribute('data-id'), String(fd.get('confirm_text') || '').trim()).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAccounts(state, API); } });
+      API.deleteAccountPermanent(form.getAttribute('data-id'), String(fd.get('confirm_text') || '').trim()).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAccounts(state, API, true); } });
     } else if (fid === 'baTaForm') {
-      API.saveTahunAjaran({ id: form.getAttribute('data-id') || '', nama: String(fd.get('nama') || '').trim(), kode: String(fd.get('kode') || '').trim(), semester: String(fd.get('semester') || 'GANJIL'), tanggal_mulai: String(fd.get('tanggal_mulai') || ''), tanggal_selesai: String(fd.get('tanggal_selesai') || '') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API); } });
+      API.saveTahunAjaran({ id: form.getAttribute('data-id') || '', nama: String(fd.get('nama') || '').trim(), kode: String(fd.get('kode') || '').trim(), semester: String(fd.get('semester') || 'GANJIL'), tanggal_mulai: String(fd.get('tanggal_mulai') || ''), tanggal_selesai: String(fd.get('tanggal_selesai') || '') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API, ms.master.selectedTaId, true); } });
     } else if (fid === 'baKelasForm') {
-      API.saveKelas({ id: form.getAttribute('data-id') || '', tahun_ajaran_id: ms.master.selectedTaId, nama_kelas: String(fd.get('nama_kelas') || '').trim(), tingkat_id: String(fd.get('tingkat_id') || 'TKT-7'), wali_kelas_id: String(fd.get('wali_kelas_id') || '') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API); } });
+      API.saveKelas({ id: form.getAttribute('data-id') || '', tahun_ajaran_id: ms.master.selectedTaId, nama_kelas: String(fd.get('nama_kelas') || '').trim(), tingkat_id: String(fd.get('tingkat_id') || 'TKT-7'), wali_kelas_id: String(fd.get('wali_kelas_id') || '') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API, ms.master.selectedTaId, true); } });
     } else if (fid === 'baWaliForm') {
-      API.assignWaliKelas(form.getAttribute('data-id'), String(fd.get('wali_kelas_id') || '')).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API); } });
+      API.assignWaliKelas(form.getAttribute('data-id'), String(fd.get('wali_kelas_id') || '')).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API, ms.master.selectedTaId, true); } });
     } else if (fid === 'baEnrollForm') {
-      API.setClassEnrollment(String(fd.get('siswa_id') || ''), String(fd.get('kelas_id') || ''), String(fd.get('mode') || 'ENROLL'), Number(fd.get('no_absen')) || 0, ms.master.selectedTaId).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API); } });
+      API.setClassEnrollment(String(fd.get('siswa_id') || ''), String(fd.get('kelas_id') || ''), String(fd.get('mode') || 'ENROLL'), Number(fd.get('no_absen')) || 0, ms.master.selectedTaId).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API, ms.master.selectedTaId, true); } });
     } else if (fid === 'baMapelForm') {
-      API.saveMapel({ id: form.getAttribute('data-id') || '', kode: String(fd.get('kode') || '').trim(), nama_mapel: String(fd.get('nama_mapel') || '').trim(), status: String(fd.get('status') || 'AKTIF') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API); } });
+      API.saveMapel({ id: form.getAttribute('data-id') || '', kode: String(fd.get('kode') || '').trim(), nama_mapel: String(fd.get('nama_mapel') || '').trim(), status: String(fd.get('status') || 'AKTIF') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API, ms.master.selectedTaId, true); } });
     } else if (fid === 'baPkForm') {
-      API.savePengajarKelas({ tahun_ajaran_id: ms.master.selectedTaId, kelas_id: String(fd.get('kelas_id') || ''), mapel_id: String(fd.get('mapel_id') || ''), guru_id: String(fd.get('guru_id') || '') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API); } });
+      API.savePengajarKelas({ tahun_ajaran_id: ms.master.selectedTaId, kelas_id: String(fd.get('kelas_id') || ''), mapel_id: String(fd.get('mapel_id') || ''), guru_id: String(fd.get('guru_id') || '') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API, ms.master.selectedTaId, true); } });
     } else if (fid === 'baPrgForm') {
-      API.saveProgram({ id: form.getAttribute('data-id') || '', kode: String(fd.get('kode') || '').trim(), nama_program: String(fd.get('nama_program') || '').trim(), target_nominal: Number(fd.get('target_nominal')) || 0, nama_penerima_fisik: String(fd.get('nama_penerima_fisik') || '').trim(), status: String(fd.get('status') || 'AKTIF') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadProgramsMaster(state, API); } });
+      API.saveProgram({ id: form.getAttribute('data-id') || '', kode: String(fd.get('kode') || '').trim(), nama_program: String(fd.get('nama_program') || '').trim(), target_nominal: Number(fd.get('target_nominal')) || 0, nama_penerima_fisik: String(fd.get('nama_penerima_fisik') || '').trim(), status: String(fd.get('status') || 'AKTIF') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadProgramsMaster(state, API, true); } });
     } else if (fid === 'baSettingsForm') {
       var sp = {
         nama_sekolah: String(fd.get('nama_sekolah') || '').trim(),
