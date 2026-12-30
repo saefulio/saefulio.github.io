@@ -171,6 +171,7 @@ window.LMS_API = (function () {
     switchTahunAjaran: function (mode, extra) { return call('switchTahunAjaran', Object.assign({ mode: mode }, extra || {})); },
     promoteStudents: function (d) { return call('promoteStudents', d || {}); },
     importPromosiRombel: function (d) { return call('importPromosiRombel', d || {}); },
+    graduateClasses: function (d) { return call('graduateClasses', d || {}); },
     saveKelas: function (d) { return call('saveKelas', d || {}); },
     assignWaliKelas: function (kId, wId) { return call('assignWaliKelas', { kelas_id: kId, wali_kelas_id: wId || '' }); },
     setClassEnrollment: function (sId, kId, mode, noAbsen, taId) {
