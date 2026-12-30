@@ -617,13 +617,6 @@
       ];
       LMS_EXCEL.downloadXlsx('template-impor-akun.xlsx', 'Template Akun', headers, sampleRows);
       toast('Template Excel Akun berhasil diunduh.');
-    } else if (act === 'ba-akun-import-open') {
-      ms.akun.excelParsedRows = [];
-      openModal({ kind: 'ba_akun_import_excel' });
-    } else if (act === 'ba-import-dl' && ms.akun.lastImport) {
-      var credHdrs = ['ID', 'Peran', 'Nama Lengkap', 'ID Login', 'Sandi Sementara'];
-      var credData = ms.akun.lastImport.map(function (c) { return [c.id, c.peran, c.nama_lengkap, c.identifier, c.temp_password]; });
-      LMS_EXCEL.downloadXlsx('kredensial-impor-akun.xlsx', 'Kredensial', credHdrs, credData);
     }
 
     // Impor Naik Kelas & Rombel Excel
@@ -636,11 +629,8 @@
       ];
       LMS_EXCEL.downloadXlsx('template-naik-kelas-rombel.xlsx', 'Naik Kelas', pHeaders, pSample);
       toast('Template Naik Kelas & Rombel berhasil diunduh.');
-    } else if (act === 'ba-promote-excel-open') {
-      ms.master.excelPromoteRows = [];
-      openModal({ kind: 'ba_promote_excel' });
     }
-
+      
     // CRUD & Filter Biasa
     else if (act === 'ba-bio-refresh' || act === 'ba-bio-filter') {
       var bs = document.getElementById('baBioSearch'), bst = document.getElementById('baBioStatus'), bk = document.getElementById('baBioKelas');
