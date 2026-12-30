@@ -127,7 +127,7 @@
   function renderAttendanceView(state, API, defaultMode) {
     if (!ap.abs.loaded && !ap.abs.loading && !ap.abs.error) setTimeout(function () { loadAttendance(state, API, defaultMode); }, 0);
     var d = ap.abs.data || {}, kOpts = d.kelas_options || [], mOpts = d.mapel_options || [], students = d.students || [], surat = d.surat_masuk || [];
-    var sub = ap.abs.subTab, body = '';
+    var sub = (ap.abs.subTab === 'izin') ? 'izin' : 'absen', body = '';
     if (sub === 'absen') {
       body = '<div class="card" style="margin-bottom:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:end;">' +
         '<div style="min-width:140px;"><label class="label">Tanggal</label><input type="date" class="input" id="apAbsTgl" value="' + esc(ap.abs.tanggal) + '" /></div>' +
@@ -141,34 +141,70 @@
             '</select></td><td><input class="input" name="ket_' + esc(st.siswa_id) + '" value="' + esc(st.keterangan || '') + '" style="padding:6px 10px;" placeholder="Opsional" /></td></tr>';
         }).join('') : '<tr><td colspan="4" style="text-align:center;padding:20px;">' + (ap.abs.loading ? 'Memuat...' : 'Pilih kelas terlebih dahulu.') + '</td></tr>') +
         '</tbody></table></div>' + (students.length ? '<button type="submit" class="btn btn-primary btn-sm">Simpan Absensi (' + esc(ap.abs.mode) + ')</button>' : '') + '</form>';
-    } else if (sub === 'izin') {
+    } else {
       body = '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Surat Masuk Pengajuan Sakit / Izin</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>Siswa</th><th>Jenis &amp; Tanggal</th><th>Alasan</th><th>Status</th><th style="text-align:right;">Aksi</th></tr></thead><tbody>' +
         (surat.length ? surat.map(function (z) {
           var cls = z.status === 'DISETUJUI' ? 'b-emerald' : (z.status === 'DITOLAK' ? 'b-rose' : 'b-amber');
           return '<tr><td><strong>' + esc(z.nama_siswa) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(z.nama_kelas) + '</div></td><td><strong>' + esc(z.jenis) + '</strong><div style="font-size:11px;" class="tabular">' + esc(z.tanggal_mulai) + ' s/d ' + esc(z.tanggal_selesai) + '</div></td><td>' + esc(z.alasan) + '</td><td>' + badge(z.status, cls) + '</td><td style="text-align:right;white-space:nowrap;">' +
             (z.status === 'MENUNGGU' ? '<button type="button" class="btn btn-emerald btn-xs" data-action="ap-izin-ver" data-id="' + esc(z.id) + '" data-st="DISETUJUI">Setujui</button> <button type="button" class="btn btn-rose btn-xs" data-action="ap-izin-ver" data-id="' + esc(z.id) + '" data-st="DITOLAK">Tolak</button>' : '-') + '</td></tr>';
         }).join('') : '<tr><td colspan="5" style="text-align:center;padding:20px;">Belum ada pengajuan izin.</td></tr>') + '</tbody></table></div></div>';
-    } else {
-      if (!ap.ak.loaded && !ap.ak.loading) setTimeout(function () { loadAcademic(state, API); }, 0);
-      var akd = ap.ak.data || {}, mat = akd.materi || [], tgs = akd.tugas || [], subs = akd.submissions || [];
-      body = '<div class="grid-2">' +
-        '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-size:15px;font-weight:800;">Materi Ajar (' + mat.length + ')</h3><button type="button" class="btn btn-primary btn-xs" data-action="ap-mat-new">+ Materi</button></div>' +
-        (mat.length ? mat.map(function (m) { return '<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:12.5px;"><strong>' + esc(m.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(m.nama_kelas) + ' &bull; ' + esc(m.nama_mapel) + '</div></div>'; }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada materi.</p>') + '</div>' +
-        '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-size:15px;font-weight:800;">Tugas &amp; Pengumpulan (' + tgs.length + ')</h3><button type="button" class="btn btn-emerald btn-xs" data-action="ap-tgs-new">+ Tugas</button></div>' +
-        (tgs.length ? tgs.map(function (t) {
-          var tSubs = subs.filter(function (s) { return s.tugas_id === t.id; });
-          return '<div style="padding:8px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;"><div><strong>' + esc(t.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(t.nama_kelas) + ' &bull; ' + tSubs.length + ' dikumpulkan</div></div><button type="button" class="btn btn-outline btn-xs" data-action="ap-sub-list" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '">Periksa</button></div>';
-        }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada tugas.</p>') + '</div></div>';
     }
-    return '<div class="view-enter"><div class="page-head"><div><h1 class="page-title">Absensi, Izin &amp; Pembelajaran</h1><p class="page-sub">Absensi Harian &amp; Mapel, verifikasi surat izin, serta materi &amp; tugas kelas.</p></div></div>' +
+    return '<div class="view-enter"><div class="page-head"><div><h1 class="page-title">Absensi &amp; Izin</h1><p class="page-sub">Absensi Harian &amp; Mapel serta verifikasi surat izin sakit/izin.</p></div></div>' +
       (ap.abs.error ? alertBox('error', ap.abs.error) : '') +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
         '<button type="button" class="btn btn-sm ' + (sub === 'absen' ? 'btn-primary' : 'btn-outline') + '" data-action="ap-abs-tab" data-tab="absen">Catat Absensi</button>' +
-        '<button type="button" class="btn btn-sm ' + (sub === 'izin' ? 'btn-primary' : 'btn-outline') + '" data-action="ap-abs-tab" data-tab="izin">Surat Masuk Izin</button>' +
-        '<button type="button" class="btn btn-sm ' + (sub === 'materi' ? 'btn-primary' : 'btn-outline') + '" data-action="ap-abs-tab" data-tab="materi">Materi &amp; Tugas</button></div>' + body + '</div>';
+        '<button type="button" class="btn btn-sm ' + (sub === 'izin' ? 'btn-primary' : 'btn-outline') + '" data-action="ap-abs-tab" data-tab="izin">Surat Masuk Izin</button></div>' + body + '</div>';
   }
   M.absen_harian = { onEnter: function (s, A) { loadAttendance(s, A, 'HARIAN'); }, render: function (s, A) { return renderAttendanceView(s, A, 'HARIAN'); } };
   M.absensi = { onEnter: function (s, A) { loadAttendance(s, A, s.auth.user.peran === 'ADMIN' ? 'HARIAN' : 'MAPEL'); }, render: function (s, A) { return renderAttendanceView(s, A, s.auth.user.peran === 'ADMIN' ? 'HARIAN' : 'MAPEL'); } };
+  
+  /* ==================== STAFF: MATERI & TUGAS ==================== */
+  function ensureMateriOptions(state, API) {
+    var hasAkOpts = ap.ak.data && Array.isArray(ap.ak.data.kelas_options) && ap.ak.data.kelas_options.length;
+    var hasAbsOpts = ap.abs.data && Array.isArray(ap.abs.data.kelas_options) && ap.abs.data.kelas_options.length;
+    if (!hasAkOpts && !hasAbsOpts && !ap.abs.loading) {
+      var mode = (state.auth && state.auth.user && state.auth.user.peran === 'ADMIN') ? 'HARIAN' : 'MAPEL';
+      loadAttendance(state, API, mode);
+    }
+  }
+  M.materi_tugas = {
+    onEnter: function (s, A) {
+      loadAcademic(s, A);
+      ensureMateriOptions(s, A);
+    },
+    render: function (s, A) {
+      if (!ap.ak.loaded && !ap.ak.loading && !ap.ak.error) setTimeout(function () { loadAcademic(s, A); ensureMateriOptions(s, A); }, 0);
+      var akd = ap.ak.data || {}, mat = akd.materi || [], tgs = akd.tugas || [], subs = akd.submissions || [];
+      return '<div class="view-enter">' +
+        '<div class="page-head"><div><h1 class="page-title">Materi &amp; Tugas</h1><p class="page-sub">Publikasi materi ajar, penugasan kelas, dan pemeriksaan pengumpulan siswa.</p></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="ap-ak-refresh">Muat Ulang</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-action="ap-mat-new">+ Materi</button>' +
+          '<button type="button" class="btn btn-emerald btn-sm" data-action="ap-tgs-new">+ Tugas</button>' +
+        '</div></div>' +
+        (ap.ak.error ? alertBox('error', ap.ak.error) : '') +
+        '<div class="grid-2">' +
+          '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-size:15px;font-weight:800;">Materi Ajar (' + mat.length + ')</h3><button type="button" class="btn btn-primary btn-xs" data-action="ap-mat-new">+ Materi</button></div>' +
+            (mat.length ? mat.map(function (m) {
+              return '<div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;">' +
+                '<div><strong>' + esc(m.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(m.nama_kelas) + ' &bull; ' + esc(m.nama_mapel) + '</div></div>' +
+                (m.url_media ? '<a class="btn btn-outline btn-xs" href="' + esc(m.url_media) + '" target="_blank" rel="noopener">Buka</a>' : '') +
+              '</div>';
+            }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">' + (ap.ak.loading ? 'Memuat...' : 'Belum ada materi.') + '</p>') +
+          '</div>' +
+          '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-size:15px;font-weight:800;">Tugas &amp; Pengumpulan (' + tgs.length + ')</h3><button type="button" class="btn btn-emerald btn-xs" data-action="ap-tgs-new">+ Tugas</button></div>' +
+            (tgs.length ? tgs.map(function (t) {
+              var tSubs = subs.filter(function (s) { return s.tugas_id === t.id; });
+              return '<div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;">' +
+                '<div><strong>' + esc(t.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(t.nama_kelas) + (t.nama_mapel ? ' &bull; ' + esc(t.nama_mapel) : '') + (t.tenggat ? ' &bull; Tenggat: ' + esc(t.tenggat) : '') + ' &bull; ' + tSubs.length + ' dikumpulkan</div></div>' +
+                '<button type="button" class="btn btn-outline btn-xs" data-action="ap-sub-list" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '">Periksa</button>' +
+              '</div>';
+            }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">' + (ap.ak.loading ? 'Memuat...' : 'Belum ada tugas.') + '</p>') +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }
+  };
 
   /* ==================== PESAN ==================== */
   function renderMessagesBody(state, API, isMobile) {
@@ -319,7 +355,9 @@
       '<button type="submit" class="btn btn-primary btn-block">Kirim ke Wali Kelas</button></form>', 'compact');
   };
   M._modals.ap_mat_form = function () {
-    var d = ap.abs.data || {}, kOpts = d.kelas_options || [], mOpts = d.mapel_options || [];
+    var akd = ap.ak.data || {}, abd = ap.abs.data || {};
+    var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
+    var mOpts = (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
     return modalShell('Tambah Materi Ajar', '<form id="apMatForm">' +
       '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label class="label">Mapel</label><select class="input" name="mapel_id" required>' + mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') + '</select></div></div>' +
@@ -329,7 +367,9 @@
       '<button type="submit" class="btn btn-primary btn-block">Terbitkan Materi</button></form>', 'compact');
   };
   M._modals.ap_tgs_form = function () {
-    var d = ap.abs.data || {}, kOpts = d.kelas_options || [], mOpts = d.mapel_options || [];
+    var akd = ap.ak.data || {}, abd = ap.abs.data || {};
+    var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
+    var mOpts = (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
     return modalShell('Buat Tugas Kelas', '<form id="apTgsForm">' +
       '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label class="label">Mapel</label><select class="input" name="mapel_id" required>' + mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') + '</select></div></div>' +
@@ -389,6 +429,7 @@
       loadAttendance(state, API);
     } else if (act === 'ap-izin-ver') {
       API.verifyIzin({ izin_id: el.getAttribute('data-id'), status: el.getAttribute('data-st') }).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAttendance(state, API); });
+    } else if (act === 'ap-ak-refresh') { loadAcademic(state, API); ensureMateriOptions(state, API); }
     } else if (act === 'ap-mat-new') openModal({ kind: 'ap_mat_form' });
     else if (act === 'ap-tgs-new') openModal({ kind: 'ap_tgs_form' });
     else if (act === 'ap-sub-list') openModal({ kind: 'ap_sub_list', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
