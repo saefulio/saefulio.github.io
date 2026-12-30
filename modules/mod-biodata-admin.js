@@ -23,32 +23,99 @@
   }
 
   /* ==================== EXCEL HELPERS (SheetJS Integration) ==================== */
+  /* ==================== EXCEL HELPERS (Multi-Column Native) ==================== */
   var LMS_EXCEL = {
     hasLibrary: function () { return typeof XLSX !== 'undefined'; },
+
     downloadXlsx: function (filename, sheetName, headers, rows) {
-      if (!this.hasLibrary()) {
-        downloadCsv(filename.replace(/\.xlsx$/i, '.csv'), headers, rows);
-        return;
+      // 1. Jika SheetJS aktif, buat file .xlsx murni dengan kolom A, B, C terpisah
+      if (this.hasLibrary()) {
+        try {
+          var wb = XLSX.utils.book_new();
+          // Pastikan semua nilai berupa teks agar leading zero (00123...) tidak hilang
+          var wsData = [headers.map(function (h) { return String(h); })];
+          rows.forEach(function (r) {
+            wsData.push(headers.map(function (_, idx) {
+              return String(r[idx] == null ? '' : r[idx]);
+            }));
+          });
+
+          var ws = XLSX.utils.aoa_to_sheet(wsData, { cellDates: false });
+
+          // Format lebar kolom otomatis
+          ws['!cols'] = headers.map(function (h, i) {
+            var maxL = String(h).length;
+            rows.forEach(function (r) {
+              var l = String(r[i] != null ? r[i] : '').length;
+              if (l > maxL) maxL = l;
+            });
+            return { wch: Math.min(Math.max(maxL + 5, 14), 40) };
+          });
+
+          XLSX.utils.book_append_sheet(wb, ws, (sheetName || 'Template').slice(0, 31));
+          XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : (filename + '.xlsx'));
+          return;
+        } catch (err) {
+          console.warn('Gagal buat XLSX via SheetJS, beralih ke SpreadsheetML...', err);
+        }
       }
-      var aoa = [headers].concat(rows);
-      var wb = XLSX.utils.book_new();
-      var ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!autofilter'] = { ref: "A1:" + String.fromCharCode(64 + headers.length) + (rows.length + 1) };
-      XLSX.utils.book_append_sheet(wb, ws, (sheetName || 'Sheet1').slice(0, 31));
-      XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : (filename + '.xlsx'));
+
+      // 2. FALLBACK ANDALAN: SpreadsheetML (.xls).
+      // Terbuka otomatis di Excel ke Kolom A, B, C, D asli tanpa bergantung regional delimiter komputer.
+      this.downloadSpreadsheetML(filename.replace(/\.xlsx$/i, '.xls'), sheetName, headers, rows);
     },
+
+    downloadSpreadsheetML: function (filename, sheetName, headers, rows) {
+      var xml = '<?xml version="1.0" encoding="UTF-8"?>\r\n' +
+        '<?mso-application progid="Excel.Sheet"?>\r\n' +
+        '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"\r\n' +
+        ' xmlns:o="urn:schemas-microsoft-com:office:office"\r\n' +
+        ' xmlns:x="urn:schemas-microsoft-com:office:excel"\r\n' +
+        ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\r\n' +
+        '<Worksheet ss:Name="' + (sheetName || 'Sheet1').replace(/[^\w\s-]/g, '') + '">\r\n' +
+        '<Table>\r\n';
+
+      // Header Kolom (A, B, C, ...)
+      xml += '<Row ss:StyleID="Default">\r\n';
+      headers.forEach(function (h) {
+        xml += '<Cell><Data ss:Type="String">' + esc(h) + '</Data></Cell>\r\n';
+      });
+      xml += '</Row>\r\n';
+
+      // Baris Data
+      rows.forEach(function (r) {
+        xml += '<Row>\r\n';
+        headers.forEach(function (_, idx) {
+          var val = r[idx] != null ? String(r[idx]) : '';
+          xml += '<Cell><Data ss:Type="String">' + esc(val) + '</Data></Cell>\r\n';
+        });
+        xml += '</Row>\r\n';
+      });
+
+      xml += '</Table>\r\n</Worksheet>\r\n</Workbook>';
+
+      var blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url;
+      a.download = filename.endsWith('.xls') ? filename : (filename + '.xls');
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    },
+
     parseWorkbook: function (file, callback) {
       if (!this.hasLibrary()) {
-        return callback(new Error('Pustaka SheetJS belum termuat. Pastikan terhubung internet.'));
+        return callback(new Error('Pustaka SheetJS belum termuat. Periksa koneksi internet Anda.'));
       }
       var reader = new FileReader();
       reader.onload = function (e) {
         try {
           var data = new Uint8Array(e.target.result);
-          var wb = XLSX.read(data, { type: 'array' });
+          var wb = XLSX.read(data, { type: 'array', raw: true });
           var sheetName = wb.SheetNames[0];
           var ws = wb.Sheets[sheetName];
-          var json = XLSX.utils.sheet_to_json(ws, { defval: '' });
+          var json = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
           var normalized = json.map(function (row) {
             var o = {};
             Object.keys(row).forEach(function (k) {
