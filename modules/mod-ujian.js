@@ -90,46 +90,80 @@
   function parseQuestionsFromHtml(html) {
     var div = document.createElement('div');
     div.innerHTML = html;
-    var text = div.innerText || div.textContent || '';
-    var lines = text.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
-    var items = [], cur = null;
 
+    var pEls = div.querySelectorAll('p, li, tr, div');
+    var lines = [];
+    if (pEls.length > 0) {
+      for (var p = 0; p < pEls.length; p++) {
+        var el = pEls[p];
+        if (el.tagName === 'DIV' && el.querySelector('p, li, tr')) continue;
+        var img = el.querySelector('img');
+        var imgSrc = img ? img.getAttribute('src') : '';
+        var txt = (el.innerText || el.textContent || '').trim();
+        if (txt || imgSrc) lines.push({ text: txt, img: imgSrc });
+      }
+    }
+    if (!lines.length) {
+      var rawLines = (div.innerText || div.textContent || '').split('\n');
+      for (var r = 0; r < rawLines.length; r++) {
+        var lt = rawLines[r].trim();
+        if (lt) lines.push({ text: lt, img: '' });
+      }
+    }
+
+    var items = [], cur = null;
     for (var i = 0; i < lines.length; i++) {
-      var line = lines[i];
+      var itemLine = lines[i];
+      var line = itemLine.text;
+      var pImg = itemLine.img;
+
       var mQ = line.match(/^(\d+)[\.\)]\s*(.*)/i);
       if (mQ) {
         if (cur && cur.teks_soal) items.push(cur);
-        cur = { tipe: 'PG', teks_soal: mQ[2], opsi_a: '', opsi_b: '', opsi_c: '', opsi_d: '', opsi_e: '', kunci_jawaban: 'A', bobot: 1, gambar_url: '' };
+        cur = {
+          tipe: 'PG',
+          teks_soal: mQ[2].trim(),
+          opsi_a: '', opsi_b: '', opsi_c: '', opsi_d: '', opsi_e: '',
+          kunci_jawaban: 'A',
+          bobot: 1,
+          gambar_url: pImg || ''
+        };
         continue;
       }
-      var mOpt = line.match(/^([A-E])[\.\)]\s*(.*)/i);
+
+      var mOpt = line.match(/^([A-Ea-e])[\.\)]\s*(.*)/i);
       if (mOpt && cur) {
-        cur['opsi_' + mOpt[1].toLowerCase()] = mOpt[2];
+        var optKey = 'opsi_' + mOpt[1].toLowerCase();
+        cur[optKey] = mOpt[2].trim();
         continue;
       }
-      var mKey = line.match(/^KUNCI\s*:\s*([A-E])/i);
+
+      var mKey = line.match(/^KUNCI\s*[:=]\s*([A-Ea-e])/i);
       if (mKey && cur) {
         cur.kunci_jawaban = mKey[1].toUpperCase();
         continue;
       }
-      var mBobot = line.match(/^BOBOT\s*:\s*(\d+)/i);
+
+      var mBobot = line.match(/^BOBOT\s*[:=]\s*(\d+)/i);
       if (mBobot && cur) {
         cur.bobot = Number(mBobot[1]) || 1;
         continue;
       }
-      if (cur) cur.teks_soal += ' ' + line;
-    }
-    if (cur && cur.teks_soal) items.push(cur);
 
-    // Ambil gambar base64 pertama jika ada tag <img> di dalam docx
-    var imgs = div.getElementsByTagName('img');
-    if (imgs.length && items.length) {
-      for (var j = 0; j < Math.min(imgs.length, items.length); j++) {
-        if (imgs[j].src && imgs[j].src.indexOf('data:image') === 0) {
-          items[j].gambar_url = imgs[j].src;
+      var mTipe = line.match(/^TIPE\s*[:=]\s*(PG|ESAI)/i);
+      if (mTipe && cur) {
+        cur.tipe = mTipe[1].toUpperCase();
+        continue;
+      }
+
+      if (cur) {
+        if (!cur.opsi_a) {
+          cur.teks_soal += (cur.teks_soal ? ' ' : '') + line;
+          if (pImg && !cur.gambar_url) cur.gambar_url = pImg;
         }
       }
     }
+    if (cur && cur.teks_soal) items.push(cur);
     return items;
   }
 
@@ -576,29 +610,50 @@
       var file = e.target.files && e.target.files[0];
       var statusEl = document.getElementById('ujDocxStatus');
       if (!file || !statusEl) return;
-      if (!window.mammoth || typeof window.mammoth.convertToHtml !== 'function') {
-        statusEl.innerHTML = '<span style="color:var(--rose);">Library Mammoth sedang dimuat, coba lagi beberapa detik.</span>';
-        return;
-      }
-      statusEl.innerHTML = 'Memproses template Word (.docx)...';
+
+      var renderToCsv = function (qs) {
+        if (!qs.length) {
+          statusEl.innerHTML = '<span style="color:var(--rose);">Tidak menemukan soal yang sesuai format. Pastikan format: 1. Pertanyaan, A. Opsi, dan KUNCI: A.</span>';
+          return;
+        }
+        statusEl.innerHTML = '<span style="color:var(--emerald-text);font-weight:700;">' + qs.length + ' soal berhasil diekstrak! Klik Simpan di bawah.</span>';
+        var csvLines = qs.map(function (q) {
+          var safe = function (s) { return '"' + String(s || '').replace(/"/g, '""') + '"'; };
+          return [q.tipe || 'PG', safe(q.teks_soal), safe(q.opsi_a), safe(q.opsi_b), safe(q.opsi_c), safe(q.opsi_d), safe(q.opsi_e), q.kunci_jawaban || 'A', q.bobot || 1, safe(q.gambar_url || '')].join(',');
+        });
+        var area = document.getElementById('ujSoalCsvArea');
+        if (area) area.value = csvLines.join('\n');
+      };
+
+      statusEl.innerHTML = 'Memproses file template soal...';
       var reader = new FileReader();
       reader.onload = function (ev) {
-        window.mammoth.convertToHtml({ arrayBuffer: ev.target.result }).then(function (result) {
-          var qs = parseQuestionsFromHtml(result.value || '');
-          if (!qs.length) {
-            statusEl.innerHTML = '<span style="color:var(--rose);">Tidak menemukan butir soal yang sesuai format pada file Word.</span>';
+        var buf = ev.target.result;
+        var u8 = new Uint8Array(buf);
+        var isZip = (u8.length > 2 && u8[0] === 0x50 && u8[1] === 0x4B); // Header ZIP / DOCX
+        var isBinaryDoc = (u8.length > 4 && u8[0] === 0xD0 && u8[1] === 0xCF && u8[2] === 0x11 && u8[3] === 0xE0); // Header Word 97-2003
+
+        if (isZip) {
+          if (!window.mammoth || typeof window.mammoth.convertToHtml !== 'function') {
+            statusEl.innerHTML = '<span style="color:var(--rose);">Library Mammoth sedang dimuat, coba beberapa detik lagi.</span>';
             return;
           }
-          statusEl.innerHTML = '<span style="color:var(--emerald-text);font-weight:700;">' + qs.length + ' soal berhasil diekstrak dari Word! Klik Simpan di bawah.</span>';
-          var csvLines = qs.map(function (q) {
-            var safe = function (s) { return '"' + String(s || '').replace(/"/g, '""') + '"'; };
-            return [q.tipe, safe(q.teks_soal), safe(q.opsi_a), safe(q.opsi_b), safe(q.opsi_c), safe(q.opsi_d), safe(q.opsi_e), q.kunci_jawaban, q.bobot, safe(q.gambar_url)].join(',');
+          window.mammoth.convertToHtml({ arrayBuffer: buf }).then(function (result) {
+            renderToCsv(parseQuestionsFromHtml(result.value || ''));
+          }).catch(function (err) {
+            statusEl.innerHTML = '<span style="color:var(--rose);">Gagal membaca Word .docx: ' + esc(err.message || err) + '</span>';
           });
-          var area = document.getElementById('ujSoalCsvArea');
-          if (area) area.value = csvLines.join('\n');
-        }).catch(function (err) {
-          statusEl.innerHTML = '<span style="color:var(--rose);">Gagal membaca Word: ' + esc(err.message || err) + '</span>';
-        });
+        } else if (isBinaryDoc) {
+          statusEl.innerHTML = '<span style="color:var(--rose);">Format .doc lama (Word 97-2003) tidak didukung. Buka file di Microsoft Word lalu pilih <b>Save As &rarr; Word Document (*.docx)</b>.</span>';
+        } else {
+          // File HTML template / format teks
+          try {
+            var decodedHtml = new TextDecoder('utf-8').decode(buf);
+            renderToCsv(parseQuestionsFromHtml(decodedHtml));
+          } catch (te) {
+            statusEl.innerHTML = '<span style="color:var(--rose);">Gagal membaca isi template. Pastikan file disimpan dalam format .docx</span>';
+          }
+        }
       };
       reader.readAsArrayBuffer(file);
     }
