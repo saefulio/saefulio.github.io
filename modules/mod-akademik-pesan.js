@@ -80,10 +80,6 @@
     var guruNama = (state.auth && state.auth.user && state.auth.user.nama_lengkap) ? state.auth.user.nama_lengkap : '-';
 
     var doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    if (typeof doc.autoTable !== 'function') {
-      return toast('Plugin tabel PDF sedang dimuat, silakan klik ulang sebentar lagi.');
-    }
-
     doc.setFontSize(13);
     doc.setFont('helvetica', 'bold');
     doc.text(String(sekolahNama).toUpperCase(), 14, 16);
@@ -105,31 +101,69 @@
     });
     rows.push(['', 'TOTAL KESELURUHAN', '', totS, totI, totA, totS + totI + totA]);
 
-    doc.autoTable({
-      startY: 44,
-      head: [['No', 'Nama Siswa', 'Status (' + ap.abs.tanggal + ')', 'Sakit (S)', 'Izin (I)', 'Alpa (A)', 'Total S/I/A']],
-      body: rows,
-      theme: 'grid',
-      styles: { fontSize: 9, cellPadding: 2.5 },
-      headStyles: { fillColor: [29, 94, 240], textColor: 255, fontStyle: 'bold' },
-      columnStyles: {
-        0: { halign: 'center', cellWidth: 12 },
-        2: { halign: 'center', cellWidth: 32 },
-        3: { halign: 'center', cellWidth: 18 },
-        4: { halign: 'center', cellWidth: 18 },
-        5: { halign: 'center', cellWidth: 18 },
-        6: { halign: 'center', cellWidth: 22 }
-      },
-      didParseCell: function (data) {
-        if (data.section === 'body' && data.row.index === rows.length - 1) {
-          data.cell.styles.fontStyle = 'bold';
-          data.cell.styles.fillColor = [241, 245, 249];
+    var finalY = 44;
+    if (typeof doc.autoTable === 'function') {
+      doc.autoTable({
+        startY: 44,
+        head: [['No', 'Nama Siswa', 'Status (' + ap.abs.tanggal + ')', 'Sakit (S)', 'Izin (I)', 'Alpa (A)', 'Total S/I/A']],
+        body: rows,
+        theme: 'grid',
+        styles: { fontSize: 9, cellPadding: 2.5 },
+        headStyles: { fillColor: [29, 94, 240], textColor: 255, fontStyle: 'bold' },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 12 },
+          2: { halign: 'center', cellWidth: 32 },
+          3: { halign: 'center', cellWidth: 18 },
+          4: { halign: 'center', cellWidth: 18 },
+          5: { halign: 'center', cellWidth: 18 },
+          6: { halign: 'center', cellWidth: 22 }
+        },
+        didParseCell: function (data) {
+          if (data.section === 'body' && data.row.index === rows.length - 1) {
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.fillColor = [241, 245, 249];
+          }
         }
+      });
+      finalY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY + 14 : 250;
+    } else {
+      // Fallback gambar tabel manual jika plugin autoTable gagal dimuat
+      var cols = [
+        { label: 'No', w: 12, align: 'center' },
+        { label: 'Nama Siswa', w: 64, align: 'left' },
+        { label: 'Status', w: 30, align: 'center' },
+        { label: 'Sakit', w: 18, align: 'center' },
+        { label: 'Izin', w: 18, align: 'center' },
+        { label: 'Alpa', w: 18, align: 'center' },
+        { label: 'Total', w: 22, align: 'center' }
+      ];
+      var y = 44, rowH = 7.5;
+      var drawRow = function (vals, isHead, isTotal) {
+        if (y + rowH > 275) { doc.addPage(); y = 18; }
+        var x = 14;
+        doc.setFont('helvetica', (isHead || isTotal) ? 'bold' : 'normal');
+        doc.setFontSize(8.5);
+        for (var c = 0; c < cols.length; c++) {
+          if (isHead) { doc.setFillColor(29, 94, 240); doc.rect(x, y, cols[c].w, rowH, 'FD'); doc.setTextColor(255, 255, 255); }
+          else if (isTotal) { doc.setFillColor(241, 245, 249); doc.rect(x, y, cols[c].w, rowH, 'FD'); doc.setTextColor(15, 23, 42); }
+          else { doc.rect(x, y, cols[c].w, rowH, 'S'); doc.setTextColor(15, 23, 42); }
+          var txt = String(vals[c] == null ? '' : vals[c]).slice(0, 32);
+          var tx = cols[c].align === 'center' ? (x + cols[c].w / 2) : (x + 2);
+          doc.text(txt, tx, y + 5, cols[c].align === 'center' ? { align: 'center' } : undefined);
+          x += cols[c].w;
+        }
+        y += rowH;
+      };
+      drawRow(cols.map(function (c) { return c.label; }), true, false);
+      for (var rIdx = 0; rIdx < rows.length; rIdx++) {
+        drawRow(rows[rIdx], false, rIdx === rows.length - 1);
       }
-    });
+      doc.setTextColor(15, 23, 42);
+      finalY = y + 12;
+    }
 
-    var finalY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY + 14 : 250;
     if (finalY > 270) { doc.addPage(); finalY = 20; }
+    doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.text('Dicetak pada: ' + todayISO(), 140, finalY);
     doc.text(guruNama, 140, finalY + 18);
