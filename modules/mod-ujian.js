@@ -476,33 +476,43 @@
       });
     });
 
-    // Deteksi Tombol Screenshot (PrintScreen) & Shortcut Terlarang
+    // Deteksi Tombol Screenshot & Hitung Menjadi Pelanggaran Resmi
     ['keydown', 'keyup'].forEach(function (evtType) {
       document.addEventListener(evtType, function (e) {
         if (!us.session || us.session.status !== 'BERLANGSUNG') return;
         var k = String(e.key || '').toUpperCase();
 
-        // Tangkap tombol PrintScreen / Screenshot
+        // 1. Tangkap Tombol PrintScreen (PrtScn) Laptop / PC
         if (k === 'PRINTSCREEN' || k === 'SNAPSHOT') {
           e.preventDefault();
-          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('');
-          reportViolation('SCREENSHOT / PRINTSCREEN', 'Tangkapan layar terdeteksi');
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(''); // Hapus hasil screenshot dari clipboard
+          }
+          reportViolation('SCREENSHOT', 'Menekan tombol tangkapan layar (PrintScreen)');
           return;
         }
 
-        // Pintasan Developer Tools, Inspect Element, Simpan Halaman, dan Print
+        // 2. Tangkap Shortcut Snipping Tool & Screenshot (Win+Shift+S / Mac Cmd+Shift+3,4)
         if (
-          k === 'F12' ||
-          (e.ctrlKey && e.shiftKey && (k === 'I' || k === 'J' || k === 'C' || k === 'S')) ||
-          (e.ctrlKey && (k === 'U' || k === 'C' || k === 'V' || k === 'X' || k === 'P' || k === 'S')) ||
-          (e.metaKey && e.shiftKey && (k === '3' || k === '4' || k === '5')) // Shortcut screenshot Mac
+          (e.shiftKey && (e.metaKey || e.ctrlKey) && (k === 'S' || k === '3' || k === '4' || k === '5')) ||
+          (e.ctrlKey && (k === 'P' || k === 'S'))
         ) {
           e.preventDefault();
-          if (k === 'P' || k === 'S') {
-            reportViolation('SCREENSHOT / CETAK', 'Mencoba menangkap / mencetak halaman');
-          } else {
-            reportViolation('SHORTCUT DILARANG', 'Pintasan dilarang: ' + k);
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText('');
           }
+          reportViolation('SCREENSHOT', 'Mencoba menangkap layar atau mencetak soal');
+          return;
+        }
+
+        // 3. Pintasan Developer Tools / Inspect Element
+        if (
+          k === 'F12' ||
+          (e.ctrlKey && e.shiftKey && (k === 'I' || k === 'J' || k === 'C')) ||
+          (e.ctrlKey && (k === 'U' || k === 'C' || k === 'V' || k === 'X'))
+        ) {
+          e.preventDefault();
+          reportViolation('SHORTCUT DILARANG', 'Pintasan dilarang: ' + k);
         }
       });
     });
