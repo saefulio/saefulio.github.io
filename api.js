@@ -19,7 +19,8 @@ window.LMS_API = (function () {
   var HYBRID_REST_ACTIONS = {
     login: true, logout: true, me: true,
     startExamSession: true, saveExamAnswer: true, reportExamViolation: true,
-    submitExamSession: true, getExamMonitor: true
+    submitExamSession: true, getExamMonitor: true, deleteExam: true,
+    updateExamSchedule: true, deleteExamSchedule: true, updateExamQuestion: true
   };
 
   function getToken() {
@@ -232,12 +233,16 @@ window.LMS_API = (function () {
     getFinanceExportData: function (d) { return call('getFinanceExportData', d || {}, { noCache: true }); },
 
     // UjianAntiCurang
-    getExamList: function () { return call('getExamList', {}); },
+    getExamList: function () { return call('getExamList', {}, { noCache: true }); },
     saveExam: function (d) { return call('saveExam', d || {}); },
+    deleteExam: function (ujianId) { return call('deleteExam', { ujian_id: ujianId }); },
     getExamQuestions: function (ujianId) { return call('getExamQuestions', { ujian_id: ujianId }, { noCache: true }); },
     saveExamQuestions: function (d) { return call('saveExamQuestions', d || {}); },
+    updateExamQuestion: function (d) { return call('updateExamQuestion', d || {}); },
     deleteExamQuestion: function (soalId) { return call('deleteExamQuestion', { soal_id: soalId }); },
     createExamSchedule: function (d) { return call('createExamSchedule', d || {}); },
+    updateExamSchedule: function (d) { return call('updateExamSchedule', d || {}); },
+    deleteExamSchedule: function (jadwalId) { return call('deleteExamSchedule', { jadwal_id: jadwalId }); },
     startExamSession: function (d) { return call('startExamSession', d || {}, { noCache: true }); },
     saveExamAnswer: function (d) { return call('saveExamAnswer', d || {}, { noCache: true }); },
     reportExamViolation: function (d) { return call('reportExamViolation', d || {}, { noCache: true }); },
