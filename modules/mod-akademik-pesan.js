@@ -92,31 +92,31 @@
     doc.text('Kelas : ' + namaKelas + (ap.abs.mode === 'MAPEL' && namaMapel ? '   |   Mata Pelajaran : ' + namaMapel : '   |   Mode : Absensi Harian'), 14, 34);
     doc.text('Tanggal Absen : ' + ap.abs.tanggal + '   |   Dicetak oleh : ' + guruNama, 14, 39);
 
-    var totS = 0, totI = 0, totA = 0;
+    var totH = 0, totS = 0, totI = 0, totA = 0;
     var rows = students.map(function (st) {
       var r = st.rekap_semester || {};
-      var s = Number(r.sakit || 0), iz = Number(r.izin || 0), a = Number(r.alfa || 0);
-      totS += s; totI += iz; totA += a;
-      return [st.no_absen || '-', st.nama_siswa || '-', st.status || 'HADIR', s, iz, a, s + iz + a];
+      var h = Number(r.hadir || 0), s = Number(r.sakit || 0), iz = Number(r.izin || 0), a = Number(r.alfa || 0);
+      totH += h; totS += s; totI += iz; totA += a;
+      return [st.no_absen || '-', st.nama_siswa || '-', h, s, iz, a, s + iz + a];
     });
-    rows.push(['', 'TOTAL KESELURUHAN', '', totS, totI, totA, totS + totI + totA]);
+    rows.push(['', 'TOTAL KESELURUHAN', totH, totS, totI, totA, totS + totI + totA]);
 
     var finalY = 44;
     if (typeof doc.autoTable === 'function') {
       doc.autoTable({
         startY: 44,
-        head: [['No', 'Nama Siswa', 'Status (' + ap.abs.tanggal + ')', 'Sakit (S)', 'Izin (I)', 'Alpa (A)', 'Total S/I/A']],
+        head: [['No', 'Nama Siswa', 'Hadir (H)', 'Sakit (S)', 'Izin (I)', 'Alpa (A)', 'Total S/I/A']],
         body: rows,
         theme: 'grid',
         styles: { fontSize: 9, cellPadding: 2.5 },
         headStyles: { fillColor: [29, 94, 240], textColor: 255, fontStyle: 'bold' },
         columnStyles: {
           0: { halign: 'center', cellWidth: 12 },
-          2: { halign: 'center', cellWidth: 32 },
-          3: { halign: 'center', cellWidth: 18 },
-          4: { halign: 'center', cellWidth: 18 },
-          5: { halign: 'center', cellWidth: 18 },
-          6: { halign: 'center', cellWidth: 22 }
+          2: { halign: 'center', cellWidth: 22 },
+          3: { halign: 'center', cellWidth: 20 },
+          4: { halign: 'center', cellWidth: 20 },
+          5: { halign: 'center', cellWidth: 20 },
+          6: { halign: 'center', cellWidth: 24 }
         },
         didParseCell: function (data) {
           if (data.section === 'body' && data.row.index === rows.length - 1) {
