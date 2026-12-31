@@ -103,55 +103,65 @@
       .trim();
   }
 
+  /* ==================== PEMBERSIH & PARSER SOAL BERSIH (DOCX & GAMBAR) ==================== */
+  function stripHtmlTags(str) {
+    return String(str || '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<xml[\s\S]*?<\/xml>/gi, '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function parseQuestionsFromTextOrHtml(rawContent) {
-    var textOnly = '';
-    var imgMap = {};
+    var lines = [];
 
     if (/<[a-z][\s\S]*>/i.test(rawContent)) {
       var div = document.createElement('div');
       div.innerHTML = rawContent;
 
-      // Ambil gambar jika ada
-      var imgs = div.querySelectorAll('img');
-      for (var im = 0; im < imgs.length; im++) {
-        var src = imgs[im].getAttribute('src') || '';
-        if (src.indexOf('data:image') === 0 || /^https?:\/\//i.test(src)) {
-          imgMap[im + 1] = src;
-        }
-      }
-
-      // Bersihkan style, script, dan xml Word
       var badTags = div.querySelectorAll('style, xml, script, meta, link');
       for (var b = 0; b < badTags.length; b++) badTags[b].remove();
-      textOnly = div.innerText || div.textContent || '';
-    } else {
-      textOnly = String(rawContent || '');
+
+      var pEls = div.querySelectorAll('p, tr, li');
+      if (pEls.length) {
+        for (var p = 0; p < pEls.length; p++) {
+          var el = pEls[p];
+          var img = el.querySelector('img');
+          var imgSrc = img ? (img.getAttribute('src') || '') : '';
+          var txt = stripHtmlTags(el.innerText || el.textContent || '');
+          if (txt || imgSrc) lines.push({ text: txt, img: imgSrc });
+        }
+      }
     }
 
-    var rawLines = textOnly.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-    var lines = [];
-    for (var r = 0; r < rawLines.length; r++) {
-      var l = rawLines[r].trim();
-      if (l) lines.push(l);
+    if (!lines.length) {
+      var rawLines = stripHtmlTags(rawContent).split('\n');
+      for (var r = 0; r < rawLines.length; r++) {
+        var lt = rawLines[r].trim();
+        if (lt) lines.push({ text: lt, img: '' });
+      }
     }
 
     var items = [], cur = null, qCount = 0;
-    var isStarted = false;
-
     for (var i = 0; i < lines.length; i++) {
-      var line = lines[i];
+      var itemLine = lines[i];
+      var line = itemLine.text;
+      var pImg = itemLine.img;
 
-      // Lewati baris petunjuk pembuka di template Word
-      if (!isStarted) {
-        var testNum = line.match(/^([0-9]{1,3})[\.\)]\s*(.*)/);
-        if (testNum && !/^(Gunakan|Tulis|Kompatibel|Gambar|Simpan)/i.test(testNum[2])) {
-          isStarted = true;
-        } else {
-          continue;
-        }
+      // Abaikan judul & petunjuk pembuka sampai nomor soal pertama (1.) ditemukan
+      if (!cur && !line.match(/^([0-9]{1,3})[\.\)]\s*(.*)/)) {
+        continue;
       }
 
-      // Deteksi Nomor Soal: "1." atau "1)"
+      // Deteksi Nomor Soal: 1. atau 1)
       var mQ = line.match(/^([0-9]{1,3})[\.\)]\s*(.*)/);
       if (mQ && !line.match(/^[A-Ea-e][\.\)]/)) {
         if (cur && cur.teks_soal) items.push(cur);
@@ -159,88 +169,122 @@
         cur = {
           tipe: 'PG',
           urutan: qCount,
-          teks_soal: stripHtmlTags(mQ[2]),
+          teks_soal: mQ[2].trim(),
           opsi_a: '', opsi_b: '', opsi_c: '', opsi_d: '', opsi_e: '',
           kunci_jawaban: 'A',
           bobot: 1,
-          gambar_url: imgMap[qCount] || ''
+          gambar_url: pImg || ''
         };
         continue;
       }
 
-      // Deteksi Opsi: A. / A) / B. dst
+      // Deteksi Pilihan Jawaban: A. / B. / C. / D. / E.
       var mOpt = line.match(/^([A-Ea-e])[\.\)]\s*(.*)/);
       if (mOpt && cur) {
         var key = 'opsi_' + mOpt[1].toLowerCase();
-        cur[key] = stripHtmlTags(mOpt[2]);
+        cur[key] = mOpt[2].trim();
         continue;
       }
 
-      // Deteksi KUNCI: A
+      // Deteksi Kunci: KUNCI: A
       var mKey = line.match(/^KUNCI\s*[:=]\s*([A-Ea-e])/i);
       if (mKey && cur) {
         cur.kunci_jawaban = mKey[1].toUpperCase();
         continue;
       }
 
-      // Deteksi BOBOT: 1
+      // Deteksi Bobot: BOBOT: 1
       var mBobot = line.match(/^BOBOT\s*[:=]\s*([0-9]+)/i);
       if (mBobot && cur) {
         cur.bobot = Number(mBobot[1]) || 1;
         continue;
       }
 
-      // Teks soal bersambung (termasuk tulisan Arab & rumus baris berikutnya)
-      if (cur) {
-        if (!cur.opsi_a) {
-          cur.teks_soal += '\n' + stripHtmlTags(line);
-        }
+      // Ambil gambar jika disisipkan di antara soal dan opsi
+      if (cur && pImg && !cur.gambar_url) {
+        cur.gambar_url = pImg;
+      }
+
+      // Teks soal bersambung (baris baru tulisan Arab atau rumus)
+      if (cur && !cur.opsi_a && line) {
+        cur.teks_soal += '\n' + line;
       }
     }
     if (cur && cur.teks_soal) items.push(cur);
     return items;
   }
 
+  /* ==================== GENERATOR ASLI FILE WORD (.DOCX) ==================== */
   function downloadDocxTemplate() {
-    var txt =
-      "=== PETUNJUK PENYUSUNAN SOAL ===\n" +
-      "- Jangan hapus tanda titik setelah nomor (1.) dan huruf pilihan (A.)\n" +
-      "- Tuliskan KUNCI: A (atau B/C/D/E) di bawah pilihan jawaban.\n" +
-      "- Tulisan Arab (PAI) dan simbol matematika bisa langsung diketik.\n" +
-      "- Gambar dapat disisipkan langsung di Microsoft Word atau Google Docs.\n" +
-      "- Simpan sebagai Word Document (.docx) lalu unggah ke aplikasi.\n\n" +
-      "1. Hasil dari 15² - 12² adalah...\n" +
-      "A. 81\n" +
-      "B. 64\n" +
-      "C. 49\n" +
-      "D. 36\n" +
-      "KUNCI: A\n" +
-      "BOBOT: 1\n\n" +
-      "2. Perhatikan ayat berikut: إِنَّ مَعَ الْعُسْرِ يُسْرًا. Arti dari ayat tersebut adalah...\n" +
-      "A. Bersama kesulitan ada kemudahan\n" +
-      "B. Pertolongan Allah itu dekat\n" +
-      "C. Sesungguhnya manusia itu rugi\n" +
-      "D. Kebajikan itu menghapus dosa\n" +
-      "KUNCI: A\n" +
-      "BOBOT: 1\n\n" +
-      "3. Hitunglah nilai dari √64 + (6 × 7) / 2:\n" +
-      "A. 29\n" +
-      "B. 32\n" +
-      "C. 24\n" +
-      "D. 40\n" +
-      "KUNCI: A\n" +
-      "BOBOT: 1\n";
+    if (!window.JSZip) {
+      toast('Library JSZip sedang dimuat, klik kembali dalam 2 detik.');
+      return;
+    }
 
-    var blob = new Blob(["\uFEFF" + txt], { type: "text/plain;charset=utf-8" });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
-    a.href = url;
-    a.download = "Template_Soal_LMS.txt";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    toast("Template soal teks/Word berhasil diunduh.");
+    var contentTypes =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+      '</Types>';
+
+    var rels =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+      '</Relationships>';
+
+    var documentXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:body>' +
+      '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="28"/><w:color w:val="1D5EF0"/></w:rPr><w:t>TEMPLATE SOAL UJIAN RESMI</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:i/><w:color w:val="64748B"/></w:rPr><w:t>Petunjuk: Tuliskan pertanyaan dengan format nomor 1. lalu opsi A. B. C. D. dan KUNCI: A di bawahnya. Anda bebas menyisipkan Gambar (Insert > Pictures), rumus matematika, dan tulisan Arab.</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t></w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>1. Hasil dari 15² - 12² adalah...</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>A. 81</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>B. 64</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>C. 49</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>D. 36</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:b/><w:color w:val="059669"/></w:rPr><w:t>KUNCI: A</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>BOBOT: 1</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t></w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>2. Perhatikan ayat berikut: </w:t></w:r><w:r><w:rPr><w:rtl/><w:rFonts w:ascii="Traditional Arabic" w:hAnsi="Traditional Arabic" w:cs="Traditional Arabic"/><w:sz w:val="32"/></w:rPr><w:t>إِنَّ مَعَ الْعُسْرِ يُسْرًا</w:t></w:r><w:r><w:t>. Arti dari potongan ayat tersebut adalah...</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>A. Bersama kesulitan ada kemudahan</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>B. Pertolongan Allah itu dekat</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>C. Sesungguhnya manusia itu rugi</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>D. Kebajikan itu menghapus dosa</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:b/><w:color w:val="059669"/></w:rPr><w:t>KUNCI: A</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>BOBOT: 1</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t></w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>3. Hitunglah nilai dari √64 + (6 × 7) / 2:</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>A. 29</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>B. 32</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>C. 24</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>D. 40</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:b/><w:color w:val="059669"/></w:rPr><w:t>KUNCI: A</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>BOBOT: 1</w:t></w:r></w:p>' +
+      '<w:sectPr/>' +
+      '</w:body>' +
+      '</w:document>';
+
+    var zip = new window.JSZip();
+    zip.file('[Content_Types].xml', contentTypes);
+    zip.folder('_rels').file('.rels', rels);
+    zip.folder('word').file('document.xml', documentXml);
+
+    zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }).then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'Template_Soal_LMS.docx';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast('Template resmi Word (.docx) berhasil diunduh.');
+    });
   }
 
   function fmtRemain(ms) {
