@@ -789,30 +789,44 @@
       '</div>', 'compact');
   };
 
-  function getMapelOptionsForKelas(kelasId) {
+  function getKelasOptionsForMapel(mapelId) {
     var akd = ap.ak.data || {}, abd = ap.abs.data || {};
     var pairs = Array.isArray(akd.pengajar_pairs) ? akd.pengajar_pairs : [];
-    if (pairs.length && kelasId) {
+    if (pairs.length && mapelId) {
       var seen = {}, list = [];
       for (var i = 0; i < pairs.length; i++) {
-        if (pairs[i].kelas_id === kelasId && !seen[pairs[i].mapel_id]) {
-          seen[pairs[i].mapel_id] = true;
-          list.push({ id: pairs[i].mapel_id, nama_mapel: pairs[i].nama_mapel });
+        if (pairs[i].mapel_id === mapelId && !seen[pairs[i].kelas_id]) {
+          seen[pairs[i].kelas_id] = true;
+          list.push({ id: pairs[i].kelas_id, nama_kelas: pairs[i].nama_kelas || pairs[i].kelas_id });
         }
       }
       return list;
     }
-    return (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
+    return (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
   }
-  
+
+  function renderKelasCheckboxes(kList) {
+    if (!kList || !kList.length) {
+      return '<div style="font-size:12px;color:var(--text-muted);">Belum ada kelas yang ditugaskan Admin untuk mapel ini.</div>';
+    }
+    return kList.map(function (k, idx) {
+      return '<label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface-elev);cursor:pointer;font-size:12.5px;font-weight:600;">' +
+        '<input type="checkbox" name="kelas_ids" value="' + esc(k.id) + '"' + (idx === 0 ? ' checked' : '') + ' />' +
+        '<span>' + esc(k.nama_kelas) + '</span>' +
+      '</label>';
+    }).join('');
+  }
+
   M._modals.ap_mat_form = function () {
     var akd = ap.ak.data || {}, abd = ap.abs.data || {};
-    var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
-    var mOpts = getMapelOptionsForKelas(kOpts[0] ? kOpts[0].id : '');
+    var mOpts = (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
+    var kOpts = getKelasOptionsForMapel(mOpts[0] ? mOpts[0].id : '');
     var hasDrive = !!akd.drive_info;
     return modalShell('Tambah Materi Ajar', '<form id="apMatForm">' +
-      '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" data-ak-kelas-select="1" required>' + (kOpts.length ? kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') : '<option value="">Belum ada kelas</option>') + '</select></div>' +
-      '<div class="field"><label class="label">Mapel</label><select class="input" id="apModalMapelSel" name="mapel_id" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Belum ditugaskan Admin</option>') + '</select></div></div>' +
+      '<div class="field"><label class="label">Mata Pelajaran</label><select class="input" name="mapel_id" data-ak-mapel-select="1" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Belum ditugaskan Admin</option>') + '</select></div>' +
+      '<div class="field"><label class="label"><span>Target Kelas (pilih 1 atau banyak)</span>' + (kOpts.length > 1 ? '<button type="button" class="btn btn-soft btn-xs" data-action="ap-ak-toggle-all-kelas">Pilih Semua</button>' : '') + '</label>' +
+        '<div id="apModalKelasWrap" style="display:flex;flex-wrap:wrap;gap:6px;max-height:130px;overflow-y:auto;padding:4px 0;">' + renderKelasCheckboxes(kOpts) + '</div>' +
+      '</div>' +
       '<div class="field"><label class="label">Judul Materi</label><input class="input" name="judul" required /></div>' +
       '<div class="field"><label class="label"><span>Upload File ke Drive Saya (maks. 2 MB)</span>' + (hasDrive ? '<span class="badge b-emerald">Drive Siap</span>' : '<span class="badge b-amber">Drive Belum Terhubung</span>') + '</label>' +
         '<input type="file" class="input" name="file_materi"' + (hasDrive ? '' : ' disabled') + ' /></div>' +
@@ -822,11 +836,13 @@
   };
   M._modals.ap_tgs_form = function () {
     var akd = ap.ak.data || {}, abd = ap.abs.data || {};
-    var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
-    var mOpts = getMapelOptionsForKelas(kOpts[0] ? kOpts[0].id : '');
+    var mOpts = (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
+    var kOpts = getKelasOptionsForMapel(mOpts[0] ? mOpts[0].id : '');
     return modalShell('Buat Tugas Kelas', '<form id="apTgsForm">' +
-      '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" data-ak-kelas-select="1" required>' + (kOpts.length ? kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') : '<option value="">Belum ada kelas</option>') + '</select></div>' +
-      '<div class="field"><label class="label">Mapel</label><select class="input" id="apModalMapelSel" name="mapel_id" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Belum ditugaskan Admin</option>') + '</select></div></div>' +
+      '<div class="field"><label class="label">Mata Pelajaran</label><select class="input" name="mapel_id" data-ak-mapel-select="1" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Belum ditugaskan Admin</option>') + '</select></div>' +
+      '<div class="field"><label class="label"><span>Target Kelas (pilih 1 atau banyak)</span>' + (kOpts.length > 1 ? '<button type="button" class="btn btn-soft btn-xs" data-action="ap-ak-toggle-all-kelas">Pilih Semua</button>' : '') + '</label>' +
+        '<div id="apModalKelasWrap" style="display:flex;flex-wrap:wrap;gap:6px;max-height:130px;overflow-y:auto;padding:4px 0;">' + renderKelasCheckboxes(kOpts) + '</div>' +
+      '</div>' +
       '<div class="field"><label class="label">Judul Tugas</label><input class="input" name="judul" required /></div>' +
       '<div class="field"><label class="label">Tenggat</label><input class="input" type="date" name="tenggat" required value="' + esc(todayISO()) + '" /></div>' +
       '<div class="field"><label class="label">Instruksi</label><textarea class="input" name="instruksi" rows="3"></textarea></div>' +
@@ -869,14 +885,9 @@
   document.addEventListener('change', function (e) {
     if (!e.target) return;
     var tid = e.target.id;
-    if (e.target.getAttribute && e.target.getAttribute('data-ak-kelas-select') === '1') {
-      var mSel = document.getElementById('apModalMapelSel');
-      if (mSel) {
-        var opts = getMapelOptionsForKelas(e.target.value);
-        mSel.innerHTML = opts.length
-          ? opts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('')
-          : '<option value="">Belum ditugaskan Admin</option>';
-      }
+    if (e.target.getAttribute && e.target.getAttribute('data-ak-mapel-select') === '1') {
+      var wrap = document.getElementById('apModalKelasWrap');
+      if (wrap) wrap.innerHTML = renderKelasCheckboxes(getKelasOptionsForMapel(e.target.value));
       return;
     }
     if (tid === 'apAiModeSel') {
@@ -944,6 +955,14 @@
     } else if (act === 'ap-ak-refresh') {
       loadAcademic(state, API);
       if (state.auth && state.auth.user && String(state.auth.user.peran).toUpperCase() === 'GURU') ensureMateriOptions(state, API);
+    } else if (act === 'ap-ak-toggle-all-kelas') {
+      var kWrap = document.getElementById('apModalKelasWrap');
+      if (kWrap) {
+        var boxes = kWrap.querySelectorAll('input[name="kelas_ids"]');
+        var allChecked = boxes.length > 0 && Array.prototype.every.call(boxes, function (b) { return b.checked; });
+        Array.prototype.forEach.call(boxes, function (b) { b.checked = !allChecked; });
+        el.textContent = allChecked ? 'Pilih Semua' : 'Batal Semua';
+      }
     } else if (act === 'ap-drive-conn') {
       openModal({ kind: 'ap_drive_form' });
     } else if (act === 'ap-drive-reset-confirm') {
@@ -1070,12 +1089,15 @@
         });
       });
     } else if (fid === 'apMatForm') {
+      var matKelasIds = Array.prototype.slice.call(form.querySelectorAll('input[name="kelas_ids"]:checked')).map(function (c) { return c.value; });
+      if (!matKelasIds.length) { done(); return toast('Pilih minimal 1 kelas tujuan.'); }
       var matFileInp = form.elements.file_materi;
       var matFile = (matFileInp && matFileInp.files && matFileInp.files[0]) ? matFileInp.files[0] : null;
       readFileAsBase64(matFile).then(function (fr) {
         if (!fr.ok) { done(); return toast(fr.message); }
         var p = {
-          kelas_id: String(fd.get('kelas_id') || ''),
+          kelas_ids: matKelasIds,
+          kelas_id: matKelasIds[0],
           mapel_id: String(fd.get('mapel_id') || ''),
           judul: String(fd.get('judul') || '').trim(),
           url_media: String(fd.get('url_media') || '').trim(),
@@ -1085,7 +1107,16 @@
         API.saveMateri(p).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
       });
     } else if (fid === 'apTgsForm') {
-      API.saveTugas({ kelas_id: String(fd.get('kelas_id') || ''), mapel_id: String(fd.get('mapel_id') || ''), judul: String(fd.get('judul') || '').trim(), tenggat: String(fd.get('tenggat') || ''), instruksi: String(fd.get('instruksi') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
+      var tgsKelasIds = Array.prototype.slice.call(form.querySelectorAll('input[name="kelas_ids"]:checked')).map(function (c) { return c.value; });
+      if (!tgsKelasIds.length) { done(); return toast('Pilih minimal 1 kelas tujuan.'); }
+      API.saveTugas({
+        kelas_ids: tgsKelasIds,
+        kelas_id: tgsKelasIds[0],
+        mapel_id: String(fd.get('mapel_id') || ''),
+        judul: String(fd.get('judul') || '').trim(),
+        tenggat: String(fd.get('tenggat') || ''),
+        instruksi: String(fd.get('instruksi') || '').trim()
+      }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadAcademic(state, API); } });
     } else if (fid === 'apSubmitTgsForm') {
       var tgsFileInp = form.elements.file_tugas;
       var tgsFile = (tgsFileInp && tgsFileInp.files && tgsFileInp.files[0]) ? tgsFileInp.files[0] : null;
