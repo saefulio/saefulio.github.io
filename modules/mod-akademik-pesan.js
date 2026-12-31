@@ -59,6 +59,86 @@
       reader.readAsDataURL(file);
     });
   }
+
+  var MAX_IZIN_BYTES = 500 * 1024; // 500 KB
+
+  function compressIzinImage(file) {
+    return new Promise(function (resolve) {
+      if (!file) return resolve({ ok: false, message: 'Foto bukti (JPG/PNG) wajib dipilih.' });
+      var mime = String(file.type || '').toLowerCase();
+      var name = String(file.name || 'bukti.jpg');
+      var isJpg = mime === 'image/jpeg' || mime === 'image/jpg' || /\.jpe?g$/i.test(name);
+      var isPng = mime === 'image/png' || /\.png$/i.test(name);
+      if (!isJpg && !isPng) {
+        return resolve({ ok: false, message: 'Hanya foto berformat JPG atau PNG yang diperbolehkan.' });
+      }
+
+      if (file.size <= MAX_IZIN_BYTES) {
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          var dataUrl = String(ev.target.result || '');
+          var idx = dataUrl.indexOf('base64,');
+          resolve({
+            ok: true,
+            data_url: dataUrl,
+            file_base64: idx !== -1 ? dataUrl.slice(idx + 7) : dataUrl,
+            file_name: name,
+            mime_type: isPng ? 'image/png' : 'image/jpeg',
+            ukuran_byte: file.size,
+            orig_size: file.size
+          });
+        };
+        reader.onerror = function () { resolve({ ok: false, message: 'Gagal membaca file foto.' }); };
+        reader.readAsDataURL(file);
+        return;
+      }
+
+      var img = new Image();
+      var objUrl = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(objUrl);
+        var w = img.naturalWidth || img.width;
+        var h = img.naturalHeight || img.height;
+        var maxSide = 1600;
+        var canvas = document.createElement('canvas');
+        var ctx = canvas.getContext('2d');
+        var qualities = [0.85, 0.72, 0.58, 0.45, 0.35];
+
+        for (var s = 0; s < 4; s++) {
+          var scale = Math.min(1, maxSide / Math.max(w, h));
+          canvas.width = Math.max(1, Math.round(w * scale));
+          canvas.height = Math.max(1, Math.round(h * scale));
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          for (var q = 0; q < qualities.length; q++) {
+            var outUrl = canvas.toDataURL('image/jpeg', qualities[q]);
+            var b64 = outUrl.slice(outUrl.indexOf('base64,') + 7);
+            var approxBytes = Math.ceil((b64.length * 3) / 4);
+            if (approxBytes <= MAX_IZIN_BYTES) {
+              return resolve({
+                ok: true,
+                data_url: outUrl,
+                file_base64: b64,
+                file_name: name.replace(/\.[^.]+$/, '') + '.jpg',
+                mime_type: 'image/jpeg',
+                ukuran_byte: approxBytes,
+                orig_size: file.size
+              });
+            }
+          }
+          maxSide = Math.round(maxSide * 0.7);
+        }
+        resolve({ ok: false, message: 'Foto terlalu besar dan tidak bisa dikompres di bawah 500 KB.' });
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(objUrl);
+        resolve({ ok: false, message: 'File foto rusak atau tidak didukung.' });
+      };
+      img.src = objUrl;
+    });
+  }
   
   function downloadAbsensiPdf(state) {
     var d = ap.abs.data || {};
@@ -210,7 +290,8 @@
       ak: { loading: false, loaded: false, error: '', data: null, lastSid: '' },
       grades: { loading: false, loaded: false, error: '', items: [], lastSid: '' },
       msg: { loading: false, loaded: false, error: '', data: null },
-      ai: { loading: false, loaded: false, error: '', data: null, mode: 'MODUL_AJAR', model: 'gemini-helium', models: [], exams: [], draftMapel: '', draftTingkat: 'Kelas 7', draftTopik: '', draftInstruksi: '', konteksLanjut: '' }
+      ai: { loading: false, loaded: false, error: '', data: null, mode: 'MODUL_AJAR', model: 'gemini-helium', models: [], exams: [], draftMapel: '', draftTingkat: 'Kelas 7', draftTopik: '', draftInstruksi: '', konteksLanjut: '' },
+      izinUpload: null
     };
   }
   var ap = initAp();
@@ -302,7 +383,9 @@
         '<form id="apAbsForm" class="card"><div class="table-wrap" style="margin-bottom:12px;"><table class="data-table"><thead><tr><th>No</th><th>Nama Siswa</th><th>Status</th><th>Total 1 Semester (S / I / A)</th></tr></thead><tbody>' +
         (students.length ? students.map(function (st) {
           var rkp = st.rekap_semester || { sakit: 0, izin: 0, alfa: 0 };
-          return '<tr><td class="tabular">' + esc(st.no_absen) + '</td><td><strong>' + esc(st.nama_siswa) + '</strong></td><td><select class="input" name="st_' + esc(st.siswa_id) + '" style="padding:6px 10px;">' +
+          return '<tr><td class="tabular">' + esc(st.no_absen) + '</td><td><strong>' + esc(st.nama_siswa) + '</strong>' +
+            (st.izin_disetujui ? '<div style="margin-top:3px;">' + badge('Izin disetujui: ' + st.izin_disetujui.jenis, 'b-emerald') + '</div>' : '') +
+            '</td><td><select class="input" name="st_' + esc(st.siswa_id) + '" style="padding:6px 10px;">' +
             ['HADIR', 'SAKIT', 'IZIN', 'ALFA'].map(function (opt) { return '<option value="' + opt + '"' + (st.status === opt ? ' selected' : '') + '>' + opt + '</option>'; }).join('') +
             '</select></td><td><div style="display:flex;gap:6px;flex-wrap:wrap;" class="tabular">' +
             badge('S: ' + (rkp.sakit || 0), 'b-amber') + badge('I: ' + (rkp.izin || 0), 'b-primary') + badge('A: ' + (rkp.alfa || 0), 'b-rose') +
@@ -314,7 +397,7 @@
         (surat.length ? surat.map(function (z) {
           var cls = z.status === 'DISETUJUI' ? 'b-emerald' : (z.status === 'DITOLAK' ? 'b-rose' : 'b-amber');
           var canAct = (typeof z.can_verify === 'boolean') ? z.can_verify : (role === 'ADMIN' || (role === 'GURU' && waliIds.indexOf(z.kelas_id) !== -1));
-          return '<tr><td><strong>' + esc(z.nama_siswa) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(z.nama_kelas) + '</div></td><td><strong>' + esc(z.jenis) + '</strong><div style="font-size:11px;" class="tabular">' + esc(z.tanggal_mulai) + ' s/d ' + esc(z.tanggal_selesai) + '</div></td><td>' + esc(z.alasan) + '</td><td>' + badge(z.status, cls) + '</td><td style="text-align:right;white-space:nowrap;">' +
+          return '<tr><td><strong>' + esc(z.nama_siswa) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(z.nama_kelas) + '</div></td><td><strong>' + esc(z.jenis) + '</strong><div style="font-size:11px;" class="tabular">' + esc(z.tanggal_mulai) + ' s/d ' + esc(z.tanggal_selesai) + '</div></td>'<td>' + esc(z.alasan) + (z.drive_url ? '<div style="margin-top:4px;"><a class="btn btn-outline btn-xs" href="' + esc(z.drive_url) + '" target="_blank" rel="noopener">Lihat Foto</a></div>' : '') + '</td>'<td>' + badge(z.status, cls) + '</td><td style="text-align:right;white-space:nowrap;">' +
             (z.status === 'MENUNGGU'
               ? (canAct
                   ? '<button type="button" class="btn btn-emerald btn-xs" data-action="ap-izin-ver" data-id="' + esc(z.id) + '" data-st="DISETUJUI">Setujui</button> <button type="button" class="btn btn-rose btn-xs" data-action="ap-izin-ver" data-id="' + esc(z.id) + '" data-st="DITOLAK">Tolak</button>'
@@ -553,6 +636,7 @@
 
   M._openIzin = function (s, A) {
     var anak = typeof core().getActiveAnak === 'function' ? core().getActiveAnak() : null;
+    ap.izinUpload = null;
     openModal({ kind: 'ap_izin_form', siswa_id: anak ? (anak.id || anak.siswa_id || '') : '', nama: anak ? (anak.nama || anak.nama_siswa || '') : '' });
   };
   M._openNotif = function (state, API) {
@@ -615,6 +699,16 @@
   };
 
   M._modals.ap_izin_form = function (m) {
+    return modalShell('Ajukan Sakit / Izin: ' + (m.nama || ''), '<form id="apIzinForm" data-sid="' + esc(m.siswa_id || '') + '">' +
+      '<div class="field"><label class="label">Jenis</label><select class="input" name="jenis"><option value="SAKIT">SAKIT</option><option value="IZIN">IZIN</option></select></div>' +
+      '<div class="grid-2"><div class="field"><label class="label">Mulai</label><input class="input" type="date" name="tanggal_mulai" required value="' + esc(todayISO()) + '" /></div><div class="field"><label class="label">Selesai</label><input class="input" type="date" name="tanggal_selesai" required value="' + esc(todayISO()) + '" /></div></div>' +
+      '<div class="field"><label class="label">Alasan</label><textarea class="input" name="alasan" rows="3" required minlength="3" placeholder="Jelaskan alasan sakit/izin..."></textarea></div>' +
+      '<div class="field"><label class="label"><span>Foto Surat / Bukti (Wajib JPG/PNG)</span><span class="badge b-primary">Maks. 500 KB</span></label>' +
+        '<input type="file" class="input" id="apIzinFile" name="foto_bukti" accept="image/jpeg,image/png,.jpg,.jpeg,.png" required />' +
+        '<div id="apIzinFileInfo" style="margin-top:6px;font-size:11.5px;color:var(--text-muted);">Foto di atas 500 KB akan otomatis dikompres sebelum dikirim.</div>' +
+      '</div>' +
+      '<button type="submit" class="btn btn-primary btn-block">Kirim ke Wali Kelas</button></form>', 'compact');
+  };
     return modalShell('Ajukan Sakit / Izin: ' + (m.nama || ''), '<form id="apIzinForm" data-sid="' + esc(m.siswa_id || '') + '">' +
       '<div class="field"><label class="label">Jenis</label><select class="input" name="jenis"><option value="SAKIT">SAKIT</option><option value="IZIN">IZIN</option></select></div>' +
       '<div class="grid-2"><div class="field"><label class="label">Mulai</label><input class="input" type="date" name="tanggal_mulai" required value="' + esc(todayISO()) + '" /></div><div class="field"><label class="label">Selesai</label><input class="input" type="date" name="tanggal_selesai" required value="' + esc(todayISO()) + '" /></div></div>' +
@@ -703,6 +797,35 @@
       if (tid === 'apAbsKelas') ap.abs.mapelId = '';
       else if (mp) ap.abs.mapelId = mp.value;
       loadAttendance(core().state, core().API);
+    }
+    } else if (tid === 'apIzinFile') {
+      var infoEl = document.getElementById('apIzinFileInfo');
+      var file = (e.target.files && e.target.files[0]) ? e.target.files[0] : null;
+      ap.izinUpload = null;
+      if (!file) {
+        if (infoEl) infoEl.innerHTML = 'Foto bukti (JPG/PNG) wajib dilampirkan.';
+        return;
+      }
+      if (infoEl) infoEl.innerHTML = 'Memproses &amp; mengompres foto...';
+      compressIzinImage(file).then(function (res) {
+        if (!res.ok) {
+          ap.izinUpload = null;
+          e.target.value = '';
+          if (infoEl) infoEl.innerHTML = '<span style="color:var(--rose-text);font-weight:700;">' + esc(res.message) + '</span>';
+          toast(res.message);
+          return;
+        }
+        ap.izinUpload = res;
+        var kbOrig = Math.round(res.orig_size / 1024);
+        var kbFinal = Math.round(res.ukuran_byte / 1024);
+        var note = res.orig_size > MAX_IZIN_BYTES
+          ? ('Terkompres otomatis: ' + kbOrig + ' KB &rarr; <strong>' + kbFinal + ' KB</strong>')
+          : ('Ukuran siap kirim: <strong>' + kbFinal + ' KB</strong>');
+        if (infoEl) {
+          infoEl.innerHTML = '<div style="color:var(--emerald-text);margin-bottom:6px;">' + note + ' (' + esc(res.file_name) + ')</div>' +
+            '<img src="' + res.data_url + '" alt="Preview" style="max-height:110px;border-radius:10px;border:1px solid var(--border);" />';
+        }
+      });
     }
   });
 
@@ -809,7 +932,30 @@
         })
       }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAttendance(state, API); });
     } else if (fid === 'apIzinForm') {
-      API.submitIzin({ siswa_id: form.getAttribute('data-sid') || '', jenis: String(fd.get('jenis') || 'SAKIT'), tanggal_mulai: String(fd.get('tanggal_mulai') || ''), tanggal_selesai: String(fd.get('tanggal_selesai') || ''), alasan: String(fd.get('alasan') || '').trim(), drive_file_id: String(fd.get('drive_file_id') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) closeModal(); });
+      var fInput = document.getElementById('apIzinFile');
+      var fObj = (fInput && fInput.files && fInput.files[0]) ? fInput.files[0] : null;
+      var readyPromise = ap.izinUpload ? Promise.resolve(ap.izinUpload) : compressIzinImage(fObj);
+      readyPromise.then(function (fr) {
+        if (!fr || !fr.ok) {
+          done();
+          return toast((fr && fr.message) || 'Foto surat/bukti (JPG/PNG, maks. 500 KB) wajib dilampirkan.');
+        }
+        API.submitIzin({
+          siswa_id: form.getAttribute('data-sid') || '',
+          jenis: String(fd.get('jenis') || 'SAKIT'),
+          tanggal_mulai: String(fd.get('tanggal_mulai') || ''),
+          tanggal_selesai: String(fd.get('tanggal_selesai') || ''),
+          alasan: String(fd.get('alasan') || '').trim(),
+          file_base64: fr.file_base64,
+          file_name: fr.file_name,
+          mime_type: fr.mime_type,
+          ukuran_byte: fr.ukuran_byte
+        }).then(function (r) {
+          done();
+          toast((r && r.message) || 'Selesai.');
+          if (r && r.ok) { ap.izinUpload = null; closeModal(); }
+        });
+      });
     } else if (fid === 'apMatForm') {
       var matFileInp = form.elements.file_materi;
       var matFile = (matFileInp && matFileInp.files && matFileInp.files[0]) ? matFileInp.files[0] : null;
