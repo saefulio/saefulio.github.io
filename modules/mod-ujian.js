@@ -24,6 +24,18 @@
       '<div class="m-body">' + body + '</div></div></div>';
   }
 
+  function callExamAction(methodName, actionName, payload) {
+    var api = examApi();
+    if (!api) return Promise.resolve({ ok: false, message: 'api.js belum termuat.' });
+    if (typeof api[methodName] === 'function') {
+      if (methodName === 'deleteExam') return api.deleteExam(payload.ujian_id);
+      if (methodName === 'deleteExamSchedule') return api.deleteExamSchedule(payload.jadwal_id);
+      return api[methodName](payload);
+    }
+    if (typeof api.call === 'function') return api.call(actionName, payload || {}, { noCache: true });
+    return Promise.resolve({ ok: false, message: 'Endpoint ' + actionName + ' belum tersedia.' });
+  }
+
   var BULAN_IND = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
   function fmtWibHuman(isoStr) {
@@ -174,10 +186,10 @@
     if (core().state) core().state.examLock = false;
   });
 
-  function loadExamData(state) {
+  function loadExamData(state, force) {
     var api = examApi();
     if (!api || typeof api.getExamList !== 'function') { us.error = 'api.js belum mendukung modul ujian.'; rerender(true); return; }
-    if (us.loading) return;
+    if (us.loading && !force) return;
     us.loading = true; us.error = '';
     api.getExamList().then(function (r) {
       us.loading = false;
@@ -605,9 +617,20 @@
     } else if (act === 'uj-exam-del') {
       openModal({ kind: 'uj_exam_del_confirm', id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
     } else if (act === 'uj-exam-del-exec') {
-      api.deleteExam(el.getAttribute('data-id')).then(function (r) {
-        toast((r && r.message) || 'Paket ujian dinonaktifkan.');
-        closeModal(); loadExamData(state);
+      var delUid = el.getAttribute('data-id');
+      el.disabled = true; el.classList.add('is-loading');
+      callExamAction('deleteExam', 'deleteExam', { ujian_id: delUid }).then(function (r) {
+        el.disabled = false; el.classList.remove('is-loading');
+        if (r && r.ok) {
+          us.exams = us.exams.filter(function (x) { return x.id !== delUid; });
+          us.schedules = us.schedules.filter(function (x) { return x.ujian_id !== delUid; });
+          us.monitorItems = us.monitorItems.filter(function (x) { return x.ujian_id !== delUid; });
+          toast(r.message || 'Paket ujian berhasil dihapus.');
+          closeModal();
+          loadExamData(state, true);
+        } else {
+          toast((r && r.message) || 'Gagal menghapus paket ujian.');
+        }
       });
     } else if (act === 'uj-download-template') {
       downloadDocxTemplate();
@@ -634,9 +657,20 @@
     } else if (act === 'uj-jadwal-del') {
       openModal({ kind: 'uj_jadwal_del_confirm', id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
     } else if (act === 'uj-jadwal-del-exec') {
-      api.deleteExamSchedule(el.getAttribute('data-id')).then(function (r) {
-        toast((r && r.message) || 'Jadwal dihapus.');
-        closeModal(); loadExamData(state);
+      var delJid = el.getAttribute('data-id');
+      el.disabled = true; el.classList.add('is-loading');
+      callExamAction('deleteExamSchedule', 'deleteExamSchedule', { jadwal_id: delJid }).then(function (r) {
+        el.disabled = false; el.classList.remove('is-loading');
+        if (r && r.ok) {
+          us.schedules = us.schedules.filter(function (x) { return x.id !== delJid; });
+          us.monitorItems = us.monitorItems.filter(function (x) { return x.jadwal_id !== delJid; });
+          if (us.monitorJadwalId === delJid) us.monitorJadwalId = us.schedules.length ? us.schedules[0].id : '';
+          toast(r.message || 'Jadwal berhasil dihapus.');
+          closeModal();
+          loadExamData(state, true);
+        } else {
+          toast((r && r.message) || 'Gagal menghapus jadwal.');
+        }
       });
     } else if (act === 'uj-jadwal-toggle-all-kelas') {
       var kWrap = document.getElementById('ujModalKelasWrap');
