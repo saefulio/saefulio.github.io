@@ -988,11 +988,11 @@ window.Motion = (function () {
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
   <script src="config.js?v=8.1"></script>
-  <script src="api.js?v=8.10"></script>
+  <script src="api.js?v=8.11"></script>
   <script src="modules/mod-biodata-admin.js?v=8.14"></script>
   <script src="modules/mod-keuangan.js?v=8.1"></script>
   <script src="modules/mod-ujian.js?v=8.1"></script>
-  <script src="modules/mod-akademik-pesan.js?v=8.9"></script>
+  <script src="modules/mod-akademik-pesan.js?v=8.10"></script>
   <script>
     (function () {
       'use strict';
@@ -1296,6 +1296,8 @@ window.Motion = (function () {
         getAcademicOverview: function (f) { return callAPI('getAcademicOverview', [f || {}], 'akademik'); },
         saveMateri: function (d) { return callAPI('saveMateri', [d || {}], 'simpan materi'); },
         saveTugas: function (d) { return callAPI('saveTugas', [d || {}], 'simpan tugas'); },
+        deleteMateri: function (id) { return callAPI('deleteMateri', [id], 'hapus materi'); },
+        deleteTugas: function (id) { return callAPI('deleteTugas', [id], 'hapus tugas'); },
         submitTugas: function (d) { return callAPI('submitTugas', [d || {}], 'kumpul tugas'); },
         gradeTugas: function (d) { return callAPI('gradeTugas', [d || {}], 'nilai tugas'); },
         getMyGrades: function (sId) { return callAPI('getMyGrades', [sId || ''], 'rekap nilai'); },
