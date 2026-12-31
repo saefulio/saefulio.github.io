@@ -397,7 +397,7 @@
         (surat.length ? surat.map(function (z) {
           var cls = z.status === 'DISETUJUI' ? 'b-emerald' : (z.status === 'DITOLAK' ? 'b-rose' : 'b-amber');
           var canAct = (typeof z.can_verify === 'boolean') ? z.can_verify : (role === 'ADMIN' || (role === 'GURU' && waliIds.indexOf(z.kelas_id) !== -1));
-          return '<tr><td><strong>' + esc(z.nama_siswa) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(z.nama_kelas) + '</div></td><td><strong>' + esc(z.jenis) + '</strong><div style="font-size:11px;" class="tabular">' + esc(z.tanggal_mulai) + ' s/d ' + esc(z.tanggal_selesai) + '</div></td>'<td>' + esc(z.alasan) + (z.drive_url ? '<div style="margin-top:4px;"><a class="btn btn-outline btn-xs" href="' + esc(z.drive_url) + '" target="_blank" rel="noopener">Lihat Foto</a></div>' : '') + '</td>'<td>' + badge(z.status, cls) + '</td><td style="text-align:right;white-space:nowrap;">' +
+          return '<tr><td><strong>' + esc(z.nama_siswa) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(z.nama_kelas) + '</div></td><td><strong>' + esc(z.jenis) + '</strong><div style="font-size:11px;" class="tabular">' + esc(z.tanggal_mulai) + ' s/d ' + esc(z.tanggal_selesai) + '</div></td><td>' + esc(z.alasan) + (z.drive_url ? '<div style="margin-top:4px;"><a class="btn btn-outline btn-xs" href="' + esc(z.drive_url) + '" target="_blank" rel="noopener">Lihat Foto</a></div>' : '') + '</td><td>' + badge(z.status, cls) + '</td><td style="text-align:right;white-space:nowrap;">' +
             (z.status === 'MENUNGGU'
               ? (canAct
                   ? '<button type="button" class="btn btn-emerald btn-xs" data-action="ap-izin-ver" data-id="' + esc(z.id) + '" data-st="DISETUJUI">Setujui</button> <button type="button" class="btn btn-rose btn-xs" data-action="ap-izin-ver" data-id="' + esc(z.id) + '" data-st="DITOLAK">Tolak</button>'
@@ -709,13 +709,6 @@
       '</div>' +
       '<button type="submit" class="btn btn-primary btn-block">Kirim ke Wali Kelas</button></form>', 'compact');
   };
-    return modalShell('Ajukan Sakit / Izin: ' + (m.nama || ''), '<form id="apIzinForm" data-sid="' + esc(m.siswa_id || '') + '">' +
-      '<div class="field"><label class="label">Jenis</label><select class="input" name="jenis"><option value="SAKIT">SAKIT</option><option value="IZIN">IZIN</option></select></div>' +
-      '<div class="grid-2"><div class="field"><label class="label">Mulai</label><input class="input" type="date" name="tanggal_mulai" required value="' + esc(todayISO()) + '" /></div><div class="field"><label class="label">Selesai</label><input class="input" type="date" name="tanggal_selesai" required value="' + esc(todayISO()) + '" /></div></div>' +
-      '<div class="field"><label class="label">Alasan</label><textarea class="input" name="alasan" rows="3" required minlength="3"></textarea></div>' +
-      '<div class="field"><label class="label">Tautan Surat / Bukti (opsional)</label><input class="input" name="drive_file_id" /></div>' +
-      '<button type="submit" class="btn btn-primary btn-block">Kirim ke Wali Kelas</button></form>', 'compact');
-  };
   M._modals.ap_mat_form = function () {
     var akd = ap.ak.data || {}, abd = ap.abs.data || {};
     var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
@@ -797,7 +790,6 @@
       if (tid === 'apAbsKelas') ap.abs.mapelId = '';
       else if (mp) ap.abs.mapelId = mp.value;
       loadAttendance(core().state, core().API);
-    }
     } else if (tid === 'apIzinFile') {
       var infoEl = document.getElementById('apIzinFileInfo');
       var file = (e.target.files && e.target.files[0]) ? e.target.files[0] : null;
