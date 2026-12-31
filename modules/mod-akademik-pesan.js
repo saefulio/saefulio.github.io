@@ -20,6 +20,17 @@
   function lockSubmit(form, busy) { var b = form && form.querySelector('button[type="submit"]'); if (b) { b.disabled = !!busy; b.classList.toggle('is-loading', !!busy); } }
   function alertBox(k, m) { var cls = k === 'success' ? 'ok' : k; return '<div class="alert-box is-' + cls + '" style="margin-bottom:12px;"><div>' + esc(m) + '</div></div>'; }
   function badge(t, c) { return '<span class="badge ' + c + '">' + esc(t) + '</span>'; }
+  function safeUrl(u) {
+    var s = String(u || '').trim();
+    return /^https?:\/\//i.test(s) ? s : '';
+  }
+  function renderRichText(txt) {
+    var safe = esc(txt || '');
+    safe = safe.replace(/(https?:\/\/[^\s<>"']+)/gi, function (url) {
+      return '<a href="' + url + '" target="_blank" rel="noopener" style="color:var(--primary-text);text-decoration:underline;word-break:break-all;">' + url + '</a>';
+    });
+    return safe.replace(/\n/g, '<br/>');
+  }
   function modalShell(title, body, w) {
     return '<div class="modal-root" data-backdrop="1"><div class="modal-sheet ' + (w || '') + '"><div class="sheet-handle-zone"><div class="sheet-handle"></div></div>' +
       '<div class="m-head"><div><div class="m-title">' + esc(title) + '</div></div><button type="button" class="m-close" data-action="modal-close">&times;</button></div>' +
@@ -461,16 +472,36 @@
           '<div class="grid-2">' +
             '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Ringkasan Materi (' + mat.length + ')</h3>' +
               (mat.length ? mat.map(function (m) {
-                return '<div style="padding:9px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;">' +
-                  '<div><strong>' + esc(m.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(m.nama_kelas) + ' &bull; ' + esc(m.nama_mapel) + ' &bull; ' + esc(m.nama_guru) + '</div></div>' +
-                  ((m.drive_url || m.url_media) ? '<a class="btn btn-outline btn-xs" href="' + esc(m.drive_url || m.url_media) + '" target="_blank" rel="noopener">Lihat</a>' : '') +
+                var linkUrl = safeUrl(m.drive_url || m.url_media);
+                return '<div style="padding:11px 0;border-bottom:1px solid var(--border);font-size:12.5px;">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+                    '<div style="min-width:0;flex:1;">' +
+                      '<strong style="font-size:13.5px;">' + esc(m.judul) + '</strong>' +
+                      '<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">' + esc(m.nama_kelas) + ' &bull; ' + esc(m.nama_mapel) + ' &bull; ' + esc(m.nama_guru) + '</div>' +
+                    '</div>' +
+                    '<div style="display:flex;gap:4px;flex-shrink:0;">' +
+                      (linkUrl ? '<a class="btn btn-outline btn-xs" href="' + esc(linkUrl) + '" target="_blank" rel="noopener">Buka</a>' : '') +
+                      '<button type="button" class="btn btn-rose btn-xs" data-action="ap-mat-del-confirm" data-id="' + esc(m.id) + '" data-judul="' + esc(m.judul) + '">Hapus</button>' +
+                    '</div>' +
+                  '</div>' +
+                  (m.deskripsi ? '<div style="margin-top:6px;font-size:12px;color:var(--text-sec);line-height:1.45;">' + renderRichText(m.deskripsi) + '</div>' : '') +
+                  (linkUrl ? '<div style="margin-top:5px;font-size:11.5px;color:var(--text-muted);word-break:break-all;">Tautan: <a href="' + esc(linkUrl) + '" target="_blank" rel="noopener" style="color:var(--primary-text);text-decoration:underline;">' + esc(linkUrl) + '</a></div>' : '') +
                 '</div>';
               }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada materi.</p>') +
             '</div>' +
             '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Ringkasan Tugas (' + tgs.length + ')</h3>' +
               (tgs.length ? tgs.map(function (t) {
                 var tSubs = subs.filter(function (x) { return x.tugas_id === t.id; });
-                return '<div style="padding:9px 0;border-bottom:1px solid var(--border);font-size:12.5px;"><strong>' + esc(t.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(t.nama_kelas) + ' &bull; ' + esc(t.nama_mapel) + ' &bull; ' + esc(t.nama_guru || '') + ' &bull; ' + tSubs.length + ' dikumpulkan</div></div>';
+                return '<div style="padding:11px 0;border-bottom:1px solid var(--border);font-size:12.5px;">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+                    '<div style="min-width:0;flex:1;">' +
+                      '<strong style="font-size:13.5px;">' + esc(t.judul) + '</strong>' +
+                      '<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">' + esc(t.nama_kelas) + ' &bull; ' + esc(t.nama_mapel) + ' &bull; ' + esc(t.nama_guru || '') + (t.tenggat ? ' &bull; Tenggat: ' + esc(t.tenggat) : '') + ' &bull; ' + tSubs.length + ' dikumpulkan</div>' +
+                    '</div>' +
+                    '<button type="button" class="btn btn-rose btn-xs" style="flex-shrink:0;" data-action="ap-tgs-del-confirm" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '">Hapus</button>' +
+                  '</div>' +
+                  (t.instruksi ? '<div style="margin-top:6px;font-size:12px;color:var(--text-sec);line-height:1.45;">' + renderRichText(t.instruksi) + '</div>' : '') +
+                '</div>';
               }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada tugas.</p>') +
             '</div>' +
           '</div>' +
@@ -505,18 +536,38 @@
         '<div class="grid-2">' +
           '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-size:15px;font-weight:800;">Materi Ajar (' + mat.length + ')</h3><button type="button" class="btn btn-primary btn-xs" data-action="ap-mat-new">+ Materi</button></div>' +
             (mat.length ? mat.map(function (m) {
-              return '<div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;">' +
-                '<div><strong>' + esc(m.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(m.nama_kelas) + ' &bull; ' + esc(m.nama_mapel) + (m.tipe_media === 'DRIVE' ? ' &bull; Drive' : '') + '</div></div>' +
-                ((m.drive_url || m.url_media) ? '<a class="btn btn-outline btn-xs" href="' + esc(m.drive_url || m.url_media) + '" target="_blank" rel="noopener">Buka</a>' : '') +
+              var linkUrl = safeUrl(m.drive_url || m.url_media);
+              return '<div style="padding:11px 0;border-bottom:1px solid var(--border);font-size:12.5px;">' +
+                '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+                  '<div style="min-width:0;flex:1;">' +
+                    '<strong style="font-size:13.5px;">' + esc(m.judul) + '</strong>' +
+                    '<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">' + esc(m.nama_kelas) + ' &bull; ' + esc(m.nama_mapel) + (m.tipe_media === 'DRIVE' ? ' &bull; Drive' : '') + '</div>' +
+                  '</div>' +
+                  '<div style="display:flex;gap:4px;flex-shrink:0;">' +
+                    (linkUrl ? '<a class="btn btn-outline btn-xs" href="' + esc(linkUrl) + '" target="_blank" rel="noopener">Buka</a>' : '') +
+                    '<button type="button" class="btn btn-rose btn-xs" data-action="ap-mat-del-confirm" data-id="' + esc(m.id) + '" data-judul="' + esc(m.judul) + '">Hapus</button>' +
+                  '</div>' +
+                '</div>' +
+                (m.deskripsi ? '<div style="margin-top:6px;font-size:12px;color:var(--text-sec);line-height:1.45;">' + renderRichText(m.deskripsi) + '</div>' : '') +
+                (linkUrl ? '<div style="margin-top:5px;font-size:11.5px;color:var(--text-muted);word-break:break-all;">Tautan: <a href="' + esc(linkUrl) + '" target="_blank" rel="noopener" style="color:var(--primary-text);text-decoration:underline;">' + esc(linkUrl) + '</a></div>' : '') +
               '</div>';
             }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">' + (ap.ak.loading ? 'Memuat...' : 'Belum ada materi.') + '</p>') +
           '</div>' +
           '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-size:15px;font-weight:800;">Tugas &amp; Pengumpulan (' + tgs.length + ')</h3><button type="button" class="btn btn-emerald btn-xs" data-action="ap-tgs-new">+ Tugas</button></div>' +
             (tgs.length ? tgs.map(function (t) {
               var tSubs = subs.filter(function (x) { return x.tugas_id === t.id; });
-              return '<div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;">' +
-                '<div><strong>' + esc(t.judul) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(t.nama_kelas) + (t.nama_mapel ? ' &bull; ' + esc(t.nama_mapel) : '') + (t.tenggat ? ' &bull; Tenggat: ' + esc(t.tenggat) : '') + ' &bull; ' + tSubs.length + ' dikumpulkan</div></div>' +
-                '<button type="button" class="btn btn-outline btn-xs" data-action="ap-sub-list" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '">Periksa</button>' +
+              return '<div style="padding:11px 0;border-bottom:1px solid var(--border);font-size:12.5px;">' +
+                '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+                  '<div style="min-width:0;flex:1;">' +
+                    '<strong style="font-size:13.5px;">' + esc(t.judul) + '</strong>' +
+                    '<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">' + esc(t.nama_kelas) + (t.nama_mapel ? ' &bull; ' + esc(t.nama_mapel) : '') + (t.tenggat ? ' &bull; Tenggat: ' + esc(t.tenggat) : '') + ' &bull; ' + tSubs.length + ' dikumpulkan</div>' +
+                  '</div>' +
+                  '<div style="display:flex;gap:4px;flex-shrink:0;">' +
+                    '<button type="button" class="btn btn-outline btn-xs" data-action="ap-sub-list" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '">Periksa</button>' +
+                    '<button type="button" class="btn btn-rose btn-xs" data-action="ap-tgs-del-confirm" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '">Hapus</button>' +
+                  '</div>' +
+                '</div>' +
+                (t.instruksi ? '<div style="margin-top:6px;font-size:12px;color:var(--text-sec);line-height:1.45;">' + renderRichText(t.instruksi) + '</div>' : '') +
               '</div>';
             }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">' + (ap.ak.loading ? 'Memuat...' : 'Belum ada tugas.') + '</p>') +
           '</div>' +
@@ -608,15 +659,27 @@
       return '<div style="display:flex;flex-direction:column;gap:12px;">' + (ap.ak.error ? alertBox('error', ap.ak.error) : '') +
         '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:8px;">Materi Ajar Kelas</h3>' +
         (mat.length ? mat.map(function (m) {
-          var url = m.drive_url || m.url_media || '';
-          return '<div style="padding:9px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><strong>' + esc(m.judul) + '</strong><div style="font-size:11.5px;color:var(--text-muted);">' + esc(m.nama_mapel) + ' &bull; ' + esc(m.nama_guru) + '</div></div>' + (url ? '<a class="btn btn-outline btn-xs" href="' + esc(url) + '" target="_blank" rel="noopener">Buka</a>' : '') + '</div>';
+          var url = safeUrl(m.drive_url || m.url_media);
+          return '<div style="padding:10px 0;border-bottom:1px solid var(--border);">' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+              '<div style="min-width:0;flex:1;">' +
+                '<strong>' + esc(m.judul) + '</strong>' +
+                '<div style="font-size:11.5px;color:var(--text-muted);">' + esc(m.nama_mapel) + ' &bull; ' + esc(m.nama_guru) + '</div>' +
+              '</div>' +
+              (url ? '<a class="btn btn-outline btn-xs" style="flex-shrink:0;" href="' + esc(url) + '" target="_blank" rel="noopener">Buka</a>' : '') +
+            '</div>' +
+            (m.deskripsi ? '<div style="margin-top:6px;font-size:12px;color:var(--text-sec);line-height:1.45;">' + renderRichText(m.deskripsi) + '</div>' : '') +
+            (url ? '<div style="margin-top:5px;font-size:11.5px;color:var(--text-muted);word-break:break-all;">Tautan: <a href="' + esc(url) + '" target="_blank" rel="noopener" style="color:var(--primary-text);text-decoration:underline;">' + esc(url) + '</a></div>' : '') +
+          '</div>';
         }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada materi aktif.</p>') + '</div>' +
         '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:8px;">Tugas Kelas</h3>' +
         (tgs.length ? tgs.map(function (t) {
           var sub = subMap[t.id];
-          return '<div style="padding:10px 0;border-bottom:1px solid var(--border);"><strong>' + esc(t.judul) + '</strong><div style="font-size:11.5px;color:var(--text-muted);margin:3px 0;">' + esc(t.nama_mapel) + ' &bull; Tenggat: ' + esc(t.tenggat) + '</div>' +
-            (t.instruksi ? '<p style="font-size:12px;margin-bottom:6px;">' + esc(t.instruksi) + '</p>' : '') +
-            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' + badge(sub ? sub.status : 'BELUM', sub ? 'b-emerald' : 'b-amber') +
+          return '<div style="padding:10px 0;border-bottom:1px solid var(--border);">' +
+            '<strong>' + esc(t.judul) + '</strong>' +
+            '<div style="font-size:11.5px;color:var(--text-muted);margin:3px 0;">' + esc(t.nama_mapel) + ' &bull; Tenggat: ' + esc(t.tenggat) + '</div>' +
+            (t.instruksi ? '<div style="font-size:12px;color:var(--text-sec);line-height:1.45;margin:5px 0 7px;">' + renderRichText(t.instruksi) + '</div>' : '') +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">' + badge(sub ? sub.status : 'BELUM', sub ? 'b-emerald' : 'b-amber') +
             (isSiswa ? '<button type="button" class="btn btn-primary btn-xs" data-action="ap-tgs-submit" data-id="' + esc(t.id) + '" data-judul="' + esc(t.judul) + '" data-drive="' + (t.guru_drive_connected ? '1' : '0') + '">' + (sub ? 'Perbarui' : 'Kumpulkan') + '</button>' : '') + '</div></div>';
         }).join('') : '<p style="font-size:12.5px;color:var(--text-muted);">Belum ada tugas aktif.</p>') + '</div></div>';
     }
@@ -709,6 +772,23 @@
       '</div>' +
       '<button type="submit" class="btn btn-primary btn-block">Kirim ke Wali Kelas</button></form>', 'compact');
   };
+
+  M._modals.ap_del_item_confirm = function (m) {
+    var isMat = m.jenis === 'MATERI';
+    return modalShell(isMat ? 'Hapus Materi Ajar?' : 'Hapus Tugas Kelas?',
+      '<div style="text-align:center;padding:4px 0;">' +
+        '<div style="font-size:14px;font-weight:800;margin-bottom:8px;">Yakin ingin menghapus ' + (isMat ? 'materi' : 'tugas') + ' ini?</div>' +
+        '<div style="display:inline-flex;padding:5px 14px;border-radius:999px;background:var(--surface-soft);border:1px solid var(--border-strong);font-weight:700;font-size:13px;margin-bottom:12px;">' + esc(m.judul || '-') + '</div>' +
+        '<div style="text-align:left;padding:10px 12px;border-radius:12px;background:var(--surface-elev);border:1px solid var(--border);font-size:12.5px;color:var(--text-sec);margin-bottom:16px;">' +
+          (isMat ? 'Materi akan langsung dihapus dari daftar guru dan siswa.' : 'Tugas beserta tampilannya akan dihapus dari daftar guru dan siswa.') +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+          '<button type="button" class="btn btn-outline" data-action="modal-close">Batal</button>' +
+          '<button type="button" class="btn btn-rose" id="apDelItemExecBtn" data-action="ap-item-del-exec" data-jenis="' + esc(m.jenis) + '" data-id="' + esc(m.id) + '">Ya, Hapus</button>' +
+        '</div>' +
+      '</div>', 'compact');
+  };
+  
   M._modals.ap_mat_form = function () {
     var akd = ap.ak.data || {}, abd = ap.abs.data || {};
     var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
@@ -856,6 +936,21 @@
     } else if (act === 'ap-tgs-new') {
       ensureMateriOptions(state, API);
       openModal({ kind: 'ap_tgs_form' });
+    } else if (act === 'ap-mat-del-confirm') {
+      openModal({ kind: 'ap_del_item_confirm', jenis: 'MATERI', id: el.getAttribute('data-id') || '', judul: el.getAttribute('data-judul') || '' });
+    } else if (act === 'ap-tgs-del-confirm') {
+      openModal({ kind: 'ap_del_item_confirm', jenis: 'TUGAS', id: el.getAttribute('data-id') || '', judul: el.getAttribute('data-judul') || '' });
+    } else if (act === 'ap-item-del-exec') {
+      var delBtn = document.getElementById('apDelItemExecBtn');
+      if (delBtn) { delBtn.disabled = true; delBtn.classList.add('is-loading'); }
+      var jns = el.getAttribute('data-jenis');
+      var itemId = el.getAttribute('data-id') || '';
+      var reqP = (jns === 'MATERI') ? API.deleteMateri(itemId) : API.deleteTugas(itemId);
+      reqP.then(function (r) {
+        toast((r && r.message) || 'Selesai.');
+        if (r && r.ok) { closeModal(); loadAcademic(state, API); }
+        else if (delBtn) { delBtn.disabled = false; delBtn.classList.remove('is-loading'); }
+      });
     } else if (act === 'ap-sub-list') {
       openModal({ kind: 'ap_sub_list', tugas_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
     } else if (act === 'ap-tgs-submit') {
