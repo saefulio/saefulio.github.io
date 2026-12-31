@@ -254,6 +254,8 @@ window.LMS_API = (function () {
     getAcademicOverview: function (f) { return call('getAcademicOverview', f || {}); },
     saveMateri: function (d) { return call('saveMateri', d || {}); },
     saveTugas: function (d) { return call('saveTugas', d || {}); },
+    deleteMateri: function (id) { return call('deleteMateri', { materi_id: id }); },
+    deleteTugas: function (id) { return call('deleteTugas', { tugas_id: id }); },
     submitTugas: function (d) { return call('submitTugas', d || {}); },
     gradeTugas: function (d) { return call('gradeTugas', d || {}); },
     getMyGrades: function (sId) { return call('getMyGrades', { siswa_id: sId || '' }); },
