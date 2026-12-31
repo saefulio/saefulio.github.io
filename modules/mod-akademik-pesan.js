@@ -59,11 +59,91 @@
       reader.readAsDataURL(file);
     });
   }
+  
+  function downloadAbsensiPdf(state) {
+    var d = ap.abs.data || {};
+    var students = d.students || [];
+    if (!students.length) return toast('Tidak ada data siswa untuk diunduh.');
+    if (!window.jspdf || typeof window.jspdf.jsPDF !== 'function') {
+      return toast('Library PDF sedang dimuat, silakan klik ulang beberapa detik lagi.');
+    }
+
+    var kOpts = d.kelas_options || [];
+    var mOpts = d.mapel_options || [];
+    var kObj = kOpts.filter(function (x) { return x.id === ap.abs.kelasId; })[0];
+    var mObj = mOpts.filter(function (x) { return x.id === ap.abs.mapelId; })[0];
+    var namaKelas = kObj ? kObj.nama_kelas : (ap.abs.kelasId || '-');
+    var namaMapel = mObj ? mObj.nama_mapel : '';
+    var ta = state.tahunAjaran || {};
+    var taText = (ta.nama || '-') + (ta.semester ? ' (' + ta.semester + ')' : '');
+    var sekolahNama = (state.sekolah && state.sekolah.nama) ? state.sekolah.nama : 'Portal LMS Sekolah';
+    var guruNama = (state.auth && state.auth.user && state.auth.user.nama_lengkap) ? state.auth.user.nama_lengkap : '-';
+
+    var doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    if (typeof doc.autoTable !== 'function') {
+      return toast('Plugin tabel PDF sedang dimuat, silakan klik ulang sebentar lagi.');
+    }
+
+    doc.setFontSize(13);
+    doc.setFont('helvetica', 'bold');
+    doc.text(String(sekolahNama).toUpperCase(), 14, 16);
+    doc.setFontSize(11);
+    doc.text('REKAPITULASI ABSENSI SISWA (1 SEMESTER)', 14, 22);
+
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.text('Tahun Ajaran / Semester : ' + taText, 14, 29);
+    doc.text('Kelas : ' + namaKelas + (ap.abs.mode === 'MAPEL' && namaMapel ? '   |   Mata Pelajaran : ' + namaMapel : '   |   Mode : Absensi Harian'), 14, 34);
+    doc.text('Tanggal Absen : ' + ap.abs.tanggal + '   |   Dicetak oleh : ' + guruNama, 14, 39);
+
+    var totS = 0, totI = 0, totA = 0;
+    var rows = students.map(function (st) {
+      var r = st.rekap_semester || {};
+      var s = Number(r.sakit || 0), iz = Number(r.izin || 0), a = Number(r.alfa || 0);
+      totS += s; totI += iz; totA += a;
+      return [st.no_absen || '-', st.nama_siswa || '-', st.status || 'HADIR', s, iz, a, s + iz + a];
+    });
+    rows.push(['', 'TOTAL KESELURUHAN', '', totS, totI, totA, totS + totI + totA]);
+
+    doc.autoTable({
+      startY: 44,
+      head: [['No', 'Nama Siswa', 'Status (' + ap.abs.tanggal + ')', 'Sakit (S)', 'Izin (I)', 'Alpa (A)', 'Total S/I/A']],
+      body: rows,
+      theme: 'grid',
+      styles: { fontSize: 9, cellPadding: 2.5 },
+      headStyles: { fillColor: [29, 94, 240], textColor: 255, fontStyle: 'bold' },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 12 },
+        2: { halign: 'center', cellWidth: 32 },
+        3: { halign: 'center', cellWidth: 18 },
+        4: { halign: 'center', cellWidth: 18 },
+        5: { halign: 'center', cellWidth: 18 },
+        6: { halign: 'center', cellWidth: 22 }
+      },
+      didParseCell: function (data) {
+        if (data.section === 'body' && data.row.index === rows.length - 1) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.fillColor = [241, 245, 249];
+        }
+      }
+    });
+
+    var finalY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY + 14 : 250;
+    if (finalY > 270) { doc.addPage(); finalY = 20; }
+    doc.setFontSize(9.5);
+    doc.text('Dicetak pada: ' + todayISO(), 140, finalY);
+    doc.text(guruNama, 140, finalY + 18);
+
+    var safeFile = ('Absensi_' + namaKelas + (namaMapel ? '_' + namaMapel : '') + '_' + ap.abs.tanggal).replace(/[^a-zA-Z0-9_-]+/g, '_');
+    doc.save(safeFile + '.pdf');
+    toast('PDF absensi berhasil diunduh.');
+  }
 
   function extractCsvBlock(text) {
     var m = String(text || '').match(/```csv\s*([\s\S]*?)```/i);
     return m ? m[1].trim() : '';
   }
+  
 
   function parseQuestionsCsv(text) {
     var lines = String(text || '').replace(/\r/g, '').split('\n').filter(function (l) { return l.trim() !== ''; });
@@ -171,29 +251,44 @@
   function renderAttendanceView(state, API, defaultMode) {
     if (!ap.abs.loaded && !ap.abs.loading && !ap.abs.error) setTimeout(function () { loadAttendance(state, API, defaultMode); }, 0);
     var d = ap.abs.data || {}, kOpts = d.kelas_options || [], mOpts = d.mapel_options || [], students = d.students || [], surat = d.surat_masuk || [];
+    var role = String((state.auth && state.auth.user && state.auth.user.peran) || '').toUpperCase();
+    var waliIds = (state.auth && state.auth.user && Array.isArray(state.auth.user.wali_kelas_ids)) ? state.auth.user.wali_kelas_ids : [];
     var sub = (ap.abs.subTab === 'izin') ? 'izin' : 'absen', body = '';
     if (sub === 'absen') {
+      var noMapelInfo = (ap.abs.mode === 'MAPEL' && kOpts.length && !mOpts.length && !ap.abs.loading)
+        ? 'Belum ada mapel yang ditugaskan oleh Admin di menu Pengajar untuk kelas ini.'
+        : (ap.abs.loading ? 'Memuat...' : 'Pilih kelas dan mapel terlebih dahulu.');
       body = '<div class="card" style="margin-bottom:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:end;">' +
         '<div style="min-width:140px;"><label class="label">Tanggal</label><input type="date" class="input" id="apAbsTgl" value="' + esc(ap.abs.tanggal) + '" /></div>' +
-        '<div style="min-width:150px;"><label class="label">Kelas</label><select class="input" id="apAbsKelas">' + kOpts.map(function (k) { return '<option value="' + esc(k.id) + '"' + (ap.abs.kelasId === k.id ? ' selected' : '') + '>' + esc(k.nama_kelas) + '</option>'; }).join('') + '</select></div>' +
-        (ap.abs.mode === 'MAPEL' ? '<div style="min-width:160px;"><label class="label">Mata Pelajaran</label><select class="input" id="apAbsMapel">' + mOpts.map(function (m) { return '<option value="' + esc(m.id) + '"' + (ap.abs.mapelId === m.id ? ' selected' : '') + '>' + esc(m.nama_mapel) + '</option>'; }).join('') + '</select></div>' : '') +
-        '<button type="button" class="btn btn-soft btn-sm" data-action="ap-abs-load">Tampilkan</button></div>' +
-        '<form id="apAbsForm" class="card"><div class="table-wrap" style="margin-bottom:12px;"><table class="data-table"><thead><tr><th>No</th><th>Nama Siswa</th><th>Status</th><th>Keterangan</th></tr></thead><tbody>' +
+        '<div style="min-width:150px;"><label class="label">Kelas</label><select class="input" id="apAbsKelas">' + (kOpts.length ? kOpts.map(function (k) { return '<option value="' + esc(k.id) + '"' + (ap.abs.kelasId === k.id ? ' selected' : '') + '>' + esc(k.nama_kelas) + '</option>'; }).join('') : '<option value="">Belum ada kelas</option>') + '</select></div>' +
+        (ap.abs.mode === 'MAPEL' ? '<div style="min-width:170px;"><label class="label">Mata Pelajaran</label><select class="input" id="apAbsMapel">' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '"' + (ap.abs.mapelId === m.id ? ' selected' : '') + '>' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Belum ditugaskan Admin</option>') + '</select></div>' : '') +
+        '<button type="button" class="btn btn-soft btn-sm" data-action="ap-abs-load">Tampilkan</button>' +
+        (students.length ? '<button type="button" class="btn btn-outline btn-sm" data-action="ap-abs-pdf">Download PDF</button>' : '') +
+        '</div>' +
+        '<form id="apAbsForm" class="card"><div class="table-wrap" style="margin-bottom:12px;"><table class="data-table"><thead><tr><th>No</th><th>Nama Siswa</th><th>Status</th><th>Total 1 Semester (S / I / A)</th></tr></thead><tbody>' +
         (students.length ? students.map(function (st) {
+          var rkp = st.rekap_semester || { sakit: 0, izin: 0, alfa: 0 };
           return '<tr><td class="tabular">' + esc(st.no_absen) + '</td><td><strong>' + esc(st.nama_siswa) + '</strong></td><td><select class="input" name="st_' + esc(st.siswa_id) + '" style="padding:6px 10px;">' +
             ['HADIR', 'SAKIT', 'IZIN', 'ALFA'].map(function (opt) { return '<option value="' + opt + '"' + (st.status === opt ? ' selected' : '') + '>' + opt + '</option>'; }).join('') +
-            '</select></td><td><input class="input" name="ket_' + esc(st.siswa_id) + '" value="' + esc(st.keterangan || '') + '" style="padding:6px 10px;" placeholder="Opsional" /></td></tr>';
-        }).join('') : '<tr><td colspan="4" style="text-align:center;padding:20px;">' + (ap.abs.loading ? 'Memuat...' : 'Pilih kelas terlebih dahulu.') + '</td></tr>') +
+            '</select></td><td><div style="display:flex;gap:6px;flex-wrap:wrap;" class="tabular">' +
+            badge('S: ' + (rkp.sakit || 0), 'b-amber') + badge('I: ' + (rkp.izin || 0), 'b-primary') + badge('A: ' + (rkp.alfa || 0), 'b-rose') +
+            '</div></td></tr>';
+        }).join('') : '<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--text-muted);">' + esc(noMapelInfo) + '</td></tr>') +
         '</tbody></table></div>' + (students.length ? '<button type="submit" class="btn btn-primary btn-sm">Simpan Absensi (' + esc(ap.abs.mode) + ')</button>' : '') + '</form>';
     } else {
       body = '<div class="card"><h3 style="font-size:15px;font-weight:800;margin-bottom:10px;">Surat Masuk Pengajuan Sakit / Izin</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>Siswa</th><th>Jenis &amp; Tanggal</th><th>Alasan</th><th>Status</th><th style="text-align:right;">Aksi</th></tr></thead><tbody>' +
         (surat.length ? surat.map(function (z) {
           var cls = z.status === 'DISETUJUI' ? 'b-emerald' : (z.status === 'DITOLAK' ? 'b-rose' : 'b-amber');
+          var canAct = (typeof z.can_verify === 'boolean') ? z.can_verify : (role === 'ADMIN' || (role === 'GURU' && waliIds.indexOf(z.kelas_id) !== -1));
           return '<tr><td><strong>' + esc(z.nama_siswa) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + esc(z.nama_kelas) + '</div></td><td><strong>' + esc(z.jenis) + '</strong><div style="font-size:11px;" class="tabular">' + esc(z.tanggal_mulai) + ' s/d ' + esc(z.tanggal_selesai) + '</div></td><td>' + esc(z.alasan) + '</td><td>' + badge(z.status, cls) + '</td><td style="text-align:right;white-space:nowrap;">' +
-            (z.status === 'MENUNGGU' ? '<button type="button" class="btn btn-emerald btn-xs" data-action="ap-izin-ver" data-id="' + esc(z.id) + '" data-st="DISETUJUI">Setujui</button> <button type="button" class="btn btn-rose btn-xs" data-action="ap-izin-ver" data-id="' + esc(z.id) + '" data-st="DITOLAK">Tolak</button>' : '-') + '</td></tr>';
+            (z.status === 'MENUNGGU'
+              ? (canAct
+                  ? '<button type="button" class="btn btn-emerald btn-xs" data-action="ap-izin-ver" data-id="' + esc(z.id) + '" data-st="DISETUJUI">Setujui</button> <button type="button" class="btn btn-rose btn-xs" data-action="ap-izin-ver" data-id="' + esc(z.id) + '" data-st="DITOLAK">Tolak</button>'
+                  : '<span style="font-size:11.5px;color:var(--text-muted);">Hanya lihat</span>')
+              : '-') + '</td></tr>';
         }).join('') : '<tr><td colspan="5" style="text-align:center;padding:20px;">Belum ada pengajuan izin.</td></tr>') + '</tbody></table></div></div>';
     }
-    return '<div class="view-enter"><div class="page-head"><div><h1 class="page-title">Absensi &amp; Izin</h1><p class="page-sub">Absensi Harian &amp; Mapel serta verifikasi surat izin sakit/izin.</p></div></div>' +
+    return '<div class="view-enter"><div class="page-head"><div><h1 class="page-title">Absensi &amp; Izin</h1><p class="page-sub">Absensi Harian &amp; Mapel, rekap 1 semester, serta surat izin sakit/izin.</p></div></div>' +
       (ap.abs.error ? alertBox('error', ap.abs.error) : '') +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
         '<button type="button" class="btn btn-sm ' + (sub === 'absen' ? 'btn-primary' : 'btn-outline') + '" data-action="ap-abs-tab" data-tab="absen">Catat Absensi</button>' +
@@ -555,7 +650,9 @@
   };
 
   document.addEventListener('change', function (e) {
-    if (e.target && e.target.id === 'apAiModeSel') {
+    if (!e.target) return;
+    var tid = e.target.id;
+    if (tid === 'apAiModeSel') {
       var frm = document.getElementById('apAiForm');
       if (frm) {
         ap.ai.draftMapel = frm.mapel.value;
@@ -565,6 +662,13 @@
       }
       ap.ai.mode = e.target.value;
       rerender(true);
+    } else if (tid === 'apAbsKelas' || tid === 'apAbsMapel' || tid === 'apAbsTgl') {
+      var t = document.getElementById('apAbsTgl'), k = document.getElementById('apAbsKelas'), mp = document.getElementById('apAbsMapel');
+      if (t) ap.abs.tanggal = t.value;
+      if (k) ap.abs.kelasId = k.value;
+      if (tid === 'apAbsKelas') ap.abs.mapelId = '';
+      else if (mp) ap.abs.mapelId = mp.value;
+      loadAttendance(core().state, core().API);
     }
   });
 
@@ -578,6 +682,8 @@
       var t = document.getElementById('apAbsTgl'), k = document.getElementById('apAbsKelas'), mp = document.getElementById('apAbsMapel');
       if (t) ap.abs.tanggal = t.value; if (k) ap.abs.kelasId = k.value; if (mp) ap.abs.mapelId = mp.value;
       loadAttendance(state, API);
+    } else if (act === 'ap-abs-pdf') {
+      downloadAbsensiPdf(state);
     } else if (act === 'ap-izin-ver') {
       API.verifyIzin({ izin_id: el.getAttribute('data-id'), status: el.getAttribute('data-st') }).then(function (r) { toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAttendance(state, API); });
     } else if (act === 'ap-ak-refresh') {
@@ -655,7 +761,19 @@
       });
     } else if (fid === 'apAbsForm') {
       var students = (ap.abs.data && ap.abs.data.students) || [];
-      API.saveAttendance({ kelas_id: ap.abs.kelasId, tanggal: ap.abs.tanggal, mode: ap.abs.mode, mapel_id: ap.abs.mapelId, records: students.map(function (st) { return { siswa_id: st.siswa_id, status: String(fd.get('st_' + st.siswa_id) || 'HADIR'), keterangan: String(fd.get('ket_' + st.siswa_id) || '').trim() }; }) }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAttendance(state, API); });
+      API.saveAttendance({
+        kelas_id: ap.abs.kelasId,
+        tanggal: ap.abs.tanggal,
+        mode: ap.abs.mode,
+        mapel_id: ap.abs.mapelId,
+        records: students.map(function (st) {
+          return {
+            siswa_id: st.siswa_id,
+            status: String(fd.get('st_' + st.siswa_id) || 'HADIR'),
+            keterangan: ''
+          };
+        })
+      }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) loadAttendance(state, API); });
     } else if (fid === 'apIzinForm') {
       API.submitIzin({ siswa_id: form.getAttribute('data-sid') || '', jenis: String(fd.get('jenis') || 'SAKIT'), tanggal_mulai: String(fd.get('tanggal_mulai') || ''), tanggal_selesai: String(fd.get('tanggal_selesai') || ''), alasan: String(fd.get('alasan') || '').trim(), drive_file_id: String(fd.get('drive_file_id') || '').trim() }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) closeModal(); });
     } else if (fid === 'apMatForm') {
