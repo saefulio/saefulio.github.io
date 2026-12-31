@@ -86,26 +86,34 @@
     try { window.localStorage.removeItem('lms_ans_' + sesiId); } catch (e) {}
   }
 
-  /* ==================== PEMBERSIH & PARSER SOAL BERSIH (ANTI-CORRUPT) ==================== */
-  function stripHtmlTags(str) {
-    return String(str || '')
-      .replace(/<style[\s\S]*?<\/style>/gi, '')
-      .replace(/<xml[\s\S]*?<\/xml>/gi, '')
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&amp;/gi, '&')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;/gi, "'")
-      .replace(/\s+/g, ' ')
-      .trim();
+  /* ==================== PEMBERSIH & PARSER SOAL BERSIH (DOCX & GAMBAR) ==================== */
+  function convertSupSubToUnicode(html) {
+    var supMap = {
+      '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+      '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', 'n': 'ⁿ', 'i': 'ⁱ', 'x': 'ˣ', 'y': 'ʸ', 'a': 'ᵃ', 'b': 'ᵇ', 'm': 'ᵐ'
+    };
+    var subMap = {
+      '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+      '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎', 'a': 'ₐ', 'e': 'ₑ', 'x': 'ₓ'
+    };
+    return String(html || '')
+      .replace(/<sup[^>]*>([\s\S]*?)<\/sup>/gi, function (_, inner) {
+        var clean = inner.replace(/<[^>]+>/g, '').trim();
+        var res = '';
+        for (var i = 0; i < clean.length; i++) res += (supMap[clean[i]] || ('^' + clean[i]));
+        return res;
+      })
+      .replace(/<sub[^>]*>([\s\S]*?)<\/sub>/gi, function (_, inner) {
+        var clean = inner.replace(/<[^>]+>/g, '').trim();
+        var res = '';
+        for (var i = 0; i < clean.length; i++) res += (subMap[clean[i]] || ('_' + clean[i]));
+        return res;
+      });
   }
 
-  /* ==================== PEMBERSIH & PARSER SOAL BERSIH (DOCX & GAMBAR) ==================== */
   function stripHtmlTags(str) {
-    return String(str || '')
+    var withMath = convertSupSubToUnicode(str);
+    return String(withMath || '')
       .replace(/<style[\s\S]*?<\/style>/gi, '')
       .replace(/<xml[\s\S]*?<\/xml>/gi, '')
       .replace(/<!--[\s\S]*?-->/g, '')
@@ -375,20 +383,29 @@
   function reportViolation(jenis, detail) {
     var sess = us.session;
     if (!sess || sess.status !== 'BERLANGSUNG') return;
+
+    if (sess.strikes >= sess.strikeLimit) {
+      finishLocalExam('TERKUNCI_CURANG', 'Ujian otomatis dikunci karena batas peringatan tercapai.', null);
+      return;
+    }
+
     var now = Date.now();
-    if (now - us.lastViolationMs < 2000) return;
+    if (now - us.lastViolationMs < 3500) return; // Debounce 3,5 detik
     us.lastViolationMs = now;
+
+    sess.strikes = Math.min(sess.strikeLimit, sess.strikes + 1);
+    showViolationOverlay(sess.strikes, sess.strikeLimit, jenis);
+
+    if (sess.strikes >= sess.strikeLimit) {
+      clearLocalAnswers(sess.sesi_id);
+      finishLocalExam('TERKUNCI_CURANG', 'Ujian otomatis dikunci karena batas peringatan tercapai.', null);
+    }
+
     examApi().reportExamViolation({ sesi_id: sess.sesi_id, jenis: jenis, detail: String(detail || '').slice(0, 120) }).then(function (r) {
       if (!us.session || us.session.sesi_id !== sess.sesi_id) return;
-      if (r && r.code === 'SUBMITTED') {
+      if (r && (r.code === 'SUBMITTED' || r.code === 'SESSION_CLOSED')) {
         clearLocalAnswers(sess.sesi_id);
-        finishLocalExam('TERKUNCI_CURANG', 'Ujian otomatis dikunci karena batas peringatan tercapai.', r.tampilkan_nilai ? r.nilai_akhir : null);
-      } else if (r && r.code === 'SESSION_CLOSED') {
-        clearLocalAnswers(sess.sesi_id);
-        finishLocalExam(r.status || 'SELESAI', 'Sesi ujian telah ditutup oleh server.');
-      } else if (r && r.ok) {
-        us.session.strikes = Number(r.jumlah_peringatan || us.session.strikes + 1);
-        showViolationOverlay(us.session.strikes, us.session.strikeLimit, jenis);
+        finishLocalExam('TERKUNCI_CURANG', 'Ujian dikunci oleh server.', r.tampilkan_nilai ? r.nilai_akhir : null);
       }
     });
   }
@@ -422,18 +439,72 @@
   function bindAntiCheatListeners() {
     if (listenersBound) return;
     listenersBound = true;
-    document.addEventListener('visibilitychange', function () { if (document.hidden && us.session && us.session.status === 'BERLANGSUNG') reportViolation('PINDAH TAB', 'Tab browser tidak aktif / berpindah aplikasi'); });
-    window.addEventListener('blur', function () { if (us.session && us.session.status === 'BERLANGSUNG') reportViolation('KELUAR JENDELA', 'Fokus layar browser hilang'); });
-    document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement && us.session && us.session.status === 'BERLANGSUNG') reportViolation('KELUAR MODE LAYAR PENUH', 'Meninggalkan mode fullscreen'); });
-    ['copy', 'paste', 'contextmenu'].forEach(function (ev) {
-      document.addEventListener(ev, function (e) { if (us.session && us.session.status === 'BERLANGSUNG') { e.preventDefault(); reportViolation(ev.toUpperCase(), 'Aksi ' + ev + ' dilarang'); } });
-    });
-    document.addEventListener('keydown', function (e) {
-      if (!us.session || us.session.status !== 'BERLANGSUNG') return;
-      var k = String(e.key || '').toUpperCase();
-      if (k === 'F12' || (e.ctrlKey && e.shiftKey && (k === 'I' || k === 'J' || k === 'C')) || (e.ctrlKey && (k === 'U' || k === 'C' || k === 'V'))) {
-        e.preventDefault(); reportViolation('SHORTCUT DILARANG', 'Pintasan dilarang: ' + k);
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && us.session && us.session.status === 'BERLANGSUNG') {
+        reportViolation('PINDAH TAB', 'Meninggalkan halaman ujian');
       }
+    });
+
+    window.addEventListener('blur', function () {
+      document.documentElement.classList.add('window-blur');
+      var act = document.activeElement;
+      if (act && (act.tagName === 'INPUT' || act.tagName === 'TEXTAREA')) return;
+      if (us.session && us.session.status === 'BERLANGSUNG') {
+        reportViolation('KELUAR JENDELA', 'Fokus layar browser hilang');
+      }
+    });
+
+    window.addEventListener('focus', function () {
+      document.documentElement.classList.remove('window-blur');
+    });
+
+    document.addEventListener('fullscreenchange', function () {
+      if (!document.fullscreenElement && us.session && us.session.status === 'BERLANGSUNG') {
+        reportViolation('KELUAR MODE LAYAR PENUH', 'Meninggalkan mode fullscreen');
+      }
+    });
+
+    // Cegah Copy, Cut, Paste, dan Klik Kanan
+    ['copy', 'cut', 'paste', 'contextmenu'].forEach(function (ev) {
+      document.addEventListener(ev, function (e) {
+        if (us.session && us.session.status === 'BERLANGSUNG') {
+          e.preventDefault();
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('');
+          reportViolation(ev.toUpperCase(), 'Aksi ' + ev + ' dilarang');
+        }
+      });
+    });
+
+    // Deteksi Tombol Screenshot (PrintScreen) & Shortcut Terlarang
+    ['keydown', 'keyup'].forEach(function (evtType) {
+      document.addEventListener(evtType, function (e) {
+        if (!us.session || us.session.status !== 'BERLANGSUNG') return;
+        var k = String(e.key || '').toUpperCase();
+
+        // Tangkap tombol PrintScreen / Screenshot
+        if (k === 'PRINTSCREEN' || k === 'SNAPSHOT') {
+          e.preventDefault();
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('');
+          reportViolation('SCREENSHOT / PRINTSCREEN', 'Tangkapan layar terdeteksi');
+          return;
+        }
+
+        // Pintasan Developer Tools, Inspect Element, Simpan Halaman, dan Print
+        if (
+          k === 'F12' ||
+          (e.ctrlKey && e.shiftKey && (k === 'I' || k === 'J' || k === 'C' || k === 'S')) ||
+          (e.ctrlKey && (k === 'U' || k === 'C' || k === 'V' || k === 'X' || k === 'P' || k === 'S')) ||
+          (e.metaKey && e.shiftKey && (k === '3' || k === '4' || k === '5')) // Shortcut screenshot Mac
+        ) {
+          e.preventDefault();
+          if (k === 'P' || k === 'S') {
+            reportViolation('SCREENSHOT / CETAK', 'Mencoba menangkap / mencetak halaman');
+          } else {
+            reportViolation('SHORTCUT DILARANG', 'Pintasan dilarang: ' + k);
+          }
+        }
+      });
     });
   }
 
@@ -921,7 +992,8 @@
       api.deleteExamQuestion(el.getAttribute('data-id')).then(function (r) {
         toast((r && r.message) || 'Soal dihapus.');
         api.getExamQuestions(suid).then(function (qRes) { openModal({ kind: 'uj_soal_form', ujian_id: suid, judul: sjdl, questions: (qRes && qRes.items) || [] }); });
-        else if (act === 'uj-clear-manual-img') {
+      });
+    } else if (act === 'uj-clear-manual-img') {
       var mInp = document.getElementById('ujManualImgUrl');
       var mFileInp = document.getElementById('ujManualImgFile');
       var mPrev = document.getElementById('ujManualImgPreview');
@@ -940,9 +1012,6 @@
       api.getExamQuestions(bUid).then(function (qRes) {
         openModal({ kind: 'uj_soal_form', ujian_id: bUid, judul: bJdl, questions: (qRes && qRes.items) || [] });
       });
-    }
-      });
-      
     } else if (act === 'uj-jadwal-new') openModal({ kind: 'uj_jadwal_form', ujian_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
     else if (act === 'uj-jadwal-edit') {
       var scId = el.getAttribute('data-id');
@@ -1080,7 +1149,6 @@
           });
         }
       });
-    }
     } else if (fid === 'ujJadwalForm') {
       var checkedKelasIds = Array.prototype.slice.call(form.querySelectorAll('input[name="kelas_ids"]:checked')).map(function (c) { return c.value; });
       if (!checkedKelasIds.length && fd.get('kelas_id')) checkedKelasIds.push(String(fd.get('kelas_id')).trim());
