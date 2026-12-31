@@ -287,6 +287,30 @@
     });
   }
 
+  function compressQuestionImage(file) {
+    return new Promise(function (resolve) {
+      if (!file) return resolve('');
+      var img = new Image();
+      var objUrl = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(objUrl);
+        var canvas = document.createElement('canvas');
+        var maxW = 640, maxH = 480;
+        var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        var scale = Math.min(1, maxW / w, maxH / h);
+        canvas.width = Math.round(w * scale);
+        canvas.height = Math.round(h * scale);
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.65));
+      };
+      img.onerror = function () { resolve(''); };
+      img.src = objUrl;
+    });
+  }
+
   function fmtRemain(ms) {
     var sec = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
     var pad = function (n) { return n < 10 ? '0' + n : String(n); };
@@ -584,42 +608,122 @@
   M._modals.uj_soal_form = function (m) {
     var qs = Array.isArray(m.questions) ? m.questions : [];
     return modalShell('Kelola Soal: ' + (m.judul || ''),
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' +
-        '<strong>Daftar Soal Aktif (' + qs.length + ')</strong>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
+        '<span style="font-size:13px;font-weight:700;">Total Soal Aktif: <strong style="color:var(--primary);">' + qs.length + ' butir</strong></span>' +
         '<button type="button" class="btn btn-outline btn-xs" data-action="uj-download-template">📥 Unduh Template DOCX</button>' +
       '</div>' +
-      '<div class="alert-box is-info" style="font-size:12px;margin-bottom:10px;">' +
-        '<div><strong>Panduan Membuat Soal:</strong><br/>' +
-        '1. Unduh Template DOCX lalu edit di Word / Google Docs.<br/>' +
-        '2. Kompatibel penuh dengan teks Arab (PAI), simbol matematika (pangkat, pembagian, akar), dan gambar.<br/>' +
-        '3. Format nomor urut: <code>1. Teks soal</code> dilanjutkan opsi <code>A. B. C. D.</code> dan <code>KUNCI: A</code>.<br/>' +
-        '4. Anda juga bisa mengedit atau menghapus butir soal satu per satu di tabel bawah.</div>' +
+
+      // KOTAK 1: UNGGAH DOKUMEN WORD (.DOCX)
+      '<div style="padding:14px;border-radius:14px;background:var(--surface-elev);border:1px solid var(--border);margin-bottom:14px;">' +
+        '<label class="label" style="font-size:12.5px;">Unggah File Template Word (.docx)</label>' +
+        '<input type="file" class="input" id="ujDocxFile" data-uid="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul) + '" accept=".docx" style="margin-bottom:6px;" />' +
+        '<div id="ujDocxStatus" style="font-size:11.5px;color:var(--text-muted);">Pilih file DOCX untuk otomatis mengekstrak &amp; menyimpan seluruh soal ke daftar di bawah.</div>' +
       '</div>' +
-      (qs.length ? '<div class="table-wrap" style="margin-bottom:14px;max-height:220px;overflow-y:auto;"><table class="data-table"><tbody>' + qs.map(function (q, i) {
-        return '<tr><td class="tabular">' + (i + 1) + '</td><td><strong>' + esc(q.tipe) + '</strong>: ' + esc(String(q.teks_soal || '').slice(0, 80)) + ' <span style="color:var(--text-muted);">(Kunci: ' + esc(q.kunci_jawaban || '-') + ')</span></td><td style="text-align:right;white-space:nowrap;">' +
-          '<button type="button" class="btn btn-soft btn-xs" data-action="uj-soal-edit" data-id="' + esc(q.id) + '" data-uid="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul) + '">Edit</button> ' +
-          '<button type="button" class="btn btn-rose btn-xs" data-action="uj-soal-del" data-id="' + esc(q.id) + '" data-uid="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul) + '">Hapus</button></td></tr>';
-      }).join('') + '</tbody></table></div>' : '<p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Belum ada soal.</p>') +
-      '<div style="padding:12px;border-radius:14px;background:var(--surface-elev);border:1px solid var(--border);margin-bottom:12px;">' +
-        '<label class="label">Unggah Template Soal (.docx / .doc)</label>' +
-        '<input type="file" class="input" id="ujDocxFile" accept=".docx,.doc" style="margin-bottom:8px;" />' +
-        '<div id="ujDocxStatus" style="font-size:12px;color:var(--text-muted);">Pilih file template DOCX untuk otomatis diekstrak.</div>' +
+
+      // KOTAK 2: DAFTAR SOAL AKTIF (BISA LANGSUNG DIKLIK UNTUK EDIT)
+      '<div style="margin-bottom:16px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+          '<strong style="font-size:13.5px;">Daftar Soal Terdaftar (Klik Soal untuk Mengedit)</strong>' +
+        '</div>' +
+        (qs.length ? '<div style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto;padding-right:2px;">' +
+          qs.map(function (q, i) {
+            var snippet = esc(String(q.teks_soal || '').slice(0, 95)) + (String(q.teks_soal || '').length > 95 ? '...' : '');
+            return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);cursor:pointer;transition:border-color 0.2s;" data-action="uj-soal-edit" data-id="' + esc(q.id) + '" data-uid="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul) + '" title="Klik untuk edit soal ini">' +
+              '<div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">' +
+                '<span class="badge b-primary" style="min-width:28px;justify-content:center;font-weight:800;">#' + (i + 1) + '</span>' +
+                (q.gambar_url ? '<img src="' + esc(q.gambar_url) + '" style="width:34px;height:34px;object-fit:cover;border-radius:6px;border:1px solid var(--border);" />' : '') +
+                '<div style="min-width:0;flex:1;">' +
+                  '<div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" dir="auto">' + snippet + '</div>' +
+                  '<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Kunci: <strong>' + esc(q.kunci_jawaban || '-') + '</strong> &bull; Bobot: ' + esc(q.bobot || 1) + ' &bull; ' + esc(q.tipe || 'PG') + '</div>' +
+                '</div>' +
+              '</div>' +
+              '<div style="display:flex;gap:4px;flex-shrink:0;">' +
+                '<button type="button" class="btn btn-soft btn-xs" data-action="uj-soal-edit" data-id="' + esc(q.id) + '" data-uid="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul) + '">Edit</button>' +
+                '<button type="button" class="btn btn-rose btn-xs" data-action="uj-soal-del" data-id="' + esc(q.id) + '" data-uid="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul) + '">Hapus</button>' +
+              '</div>' +
+            '</div>';
+          }).join('') + '</div>' : '<div style="padding:16px;text-align:center;border:1px dashed var(--border-strong);border-radius:12px;color:var(--text-muted);font-size:12.5px;">Belum ada soal. Silakan unggah file Word di atas atau buat soal manual di bawah.</div>') +
       '</div>' +
-      '<form id="ujSoalForm" data-id="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul || '') + '"><div class="field"><label class="label">Atau Tambah via Teks/CSV</label><textarea class="input" name="csv" id="ujSoalCsvArea" rows="4" placeholder="PG,Hasil 6 x 7 adalah?,36,42,48,54,,B,1,"></textarea></div><button type="submit" class="btn btn-primary btn-block">Simpan &amp; Tambahkan ke Bank Soal</button></form>', 'wide');
+
+      // KOTAK 3: FORM BUAT SOAL MANUAL LENGKAP
+      '<div style="border-top:1px solid var(--border);padding-top:14px;">' +
+        '<h4 style="font-size:14px;font-weight:800;margin-bottom:10px;color:var(--primary);">+ Buat Soal Manual</h4>' +
+        '<form id="ujCreateManualSoalForm" data-uid="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul) + '">' +
+          '<div class="grid-2">' +
+            '<div class="field"><label class="label">Tipe Soal</label><select class="input" name="tipe"><option value="PG">Pilihan Ganda (PG)</option><option value="ESAI">Esai</option></select></div>' +
+            '<div class="field"><label class="label">Bobot Nilai</label><input class="input" type="number" name="bobot" min="1" value="1" required /></div>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label class="label">Teks Soal (Mendukung Teks Arab &amp; Rumus)</label>' +
+            '<textarea class="input" name="teks_soal" rows="3" required placeholder="Tuliskan butir pertanyaan di sini..." dir="auto"></textarea>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label class="label">Upload Gambar Soal (Opsional, JPG/PNG)</label>' +
+            '<input type="file" class="input" id="ujManualImgFile" accept="image/*" />' +
+            '<input type="hidden" name="gambar_url" id="ujManualImgUrl" />' +
+            '<div id="ujManualImgPreview" style="margin-top:6px;display:none;">' +
+              '<img src="" style="max-height:90px;border-radius:8px;border:1px solid var(--border);vertical-align:middle;" /> ' +
+              '<button type="button" class="btn btn-rose btn-xs" data-action="uj-clear-manual-img" style="margin-left:6px;">Hapus Gambar</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="grid-2">' +
+            '<div class="field"><label class="label">Pilihan A</label><input class="input" name="opsi_a" required placeholder="Pilihan jawaban A" dir="auto" /></div>' +
+            '<div class="field"><label class="label">Pilihan B</label><input class="input" name="opsi_b" required placeholder="Pilihan jawaban B" dir="auto" /></div>' +
+          '</div>' +
+          '<div class="grid-2">' +
+            '<div class="field"><label class="label">Pilihan C</label><input class="input" name="opsi_c" placeholder="Pilihan jawaban C" dir="auto" /></div>' +
+            '<div class="field"><label class="label">Pilihan D</label><input class="input" name="opsi_d" placeholder="Pilihan jawaban D" dir="auto" /></div>' +
+          '</div>' +
+          '<div class="grid-2">' +
+            '<div class="field"><label class="label">Pilihan E (Opsional)</label><input class="input" name="opsi_e" placeholder="Pilihan jawaban E" dir="auto" /></div>' +
+            '<div class="field"><label class="label">Kunci Jawaban</label><select class="input" name="kunci_jawaban"><option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option><option value="E">E</option></select></div>' +
+          '</div>' +
+          '<button type="submit" class="btn btn-primary btn-block">+ Tambahkan Soal ke Bank Soal</button>' +
+        '</form>' +
+      '</div>', 'wide');
   };
 
   M._modals.uj_soal_edit_single = function (m) {
     var q = m.question || {};
-    return modalShell('Edit Butir Soal #' + (q.urutan || ''), '<form id="ujEditSingleSoalForm" data-id="' + esc(q.id) + '" data-uid="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul) + '">' +
-      '<div class="grid-2"><div class="field"><label class="label">Tipe Soal</label><select class="input" name="tipe"><option value="PG"' + (q.tipe === 'PG' ? ' selected' : '') + '>Pilihan Ganda (PG)</option><option value="ESAI"' + (q.tipe === 'ESAI' ? ' selected' : '') + '>Esai</option></select></div>' +
-      '<div class="field"><label class="label">Bobot Nilai</label><input class="input" type="number" name="bobot" min="1" value="' + esc(q.bobot || 1) + '" required /></div></div>' +
-      '<div class="field"><label class="label">Teks Pertanyaan (Mendukung Arab & Simbol Matematika)</label><textarea class="input" name="teks_soal" rows="4" required>' + esc(q.teks_soal || '') + '</textarea></div>' +
-      '<div class="field"><label class="label">URL Gambar (Opsional)</label><input class="input" name="gambar_url" value="' + esc(q.gambar_url || '') + '" placeholder="https://..." /></div>' +
-      '<div class="grid-2"><div class="field"><label class="label">Opsi A</label><input class="input" name="opsi_a" value="' + esc(q.opsi_a || '') + '" /></div><div class="field"><label class="label">Opsi B</label><input class="input" name="opsi_b" value="' + esc(q.opsi_b || '') + '" /></div></div>' +
-      '<div class="grid-2"><div class="field"><label class="label">Opsi C</label><input class="input" name="opsi_c" value="' + esc(q.opsi_c || '') + '" /></div><div class="field"><label class="label">Opsi D</label><input class="input" name="opsi_d" value="' + esc(q.opsi_d || '') + '" /></div></div>' +
-      '<div class="grid-2"><div class="field"><label class="label">Opsi E (Opsional)</label><input class="input" name="opsi_e" value="' + esc(q.opsi_e || '') + '" /></div>' +
-      '<div class="field"><label class="label">Kunci Jawaban</label><select class="input" name="kunci_jawaban"><option value="A"' + (q.kunci_jawaban === 'A' ? ' selected' : '') + '>A</option><option value="B"' + (q.kunci_jawaban === 'B' ? ' selected' : '') + '>B</option><option value="C"' + (q.kunci_jawaban === 'C' ? ' selected' : '') + '>C</option><option value="D"' + (q.kunci_jawaban === 'D' ? ' selected' : '') + '>D</option><option value="E"' + (q.kunci_jawaban === 'E' ? ' selected' : '') + '>E</option></select></div></div>' +
-      '<button type="submit" class="btn btn-primary btn-block">Simpan Perubahan Soal</button></form>', 'compact');
+    var hasImg = !!q.gambar_url;
+    return modalShell('Edit Soal #' + (q.urutan || ''),
+      '<form id="ujEditSingleSoalForm" data-id="' + esc(q.id) + '" data-uid="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul) + '">' +
+        '<div class="grid-2">' +
+          '<div class="field"><label class="label">Tipe Soal</label><select class="input" name="tipe"><option value="PG"' + (q.tipe === 'PG' ? ' selected' : '') + '>Pilihan Ganda (PG)</option><option value="ESAI"' + (q.tipe === 'ESAI' ? ' selected' : '') + '>Esai</option></select></div>' +
+          '<div class="field"><label class="label">Bobot Nilai</label><input class="input" type="number" name="bobot" min="1" value="' + esc(q.bobot || 1) + '" required /></div>' +
+        '</div>' +
+        '<div class="field">' +
+          '<label class="label">Teks Soal (Mendukung Arab &amp; Rumus)</label>' +
+          '<textarea class="input" name="teks_soal" rows="4" required dir="auto">' + esc(q.teks_soal || '') + '</textarea>' +
+        '</div>' +
+        '<div class="field">' +
+          '<label class="label">Upload Gambar Soal (Opsional, JPG/PNG)</label>' +
+          '<input type="file" class="input" id="ujEditImgFile" accept="image/*" />' +
+          '<input type="hidden" name="gambar_url" id="ujEditImgUrl" value="' + esc(q.gambar_url || '') + '" />' +
+          '<div id="ujEditImgPreview" style="margin-top:8px;' + (hasImg ? '' : 'display:none;') + '">' +
+            '<img src="' + esc(q.gambar_url || '') + '" style="max-height:100px;border-radius:8px;border:1px solid var(--border);vertical-align:middle;" /> ' +
+            '<button type="button" class="btn btn-rose btn-xs" data-action="uj-clear-edit-img" style="margin-left:6px;">Hapus Gambar</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="grid-2">' +
+          '<div class="field"><label class="label">Pilihan A</label><input class="input" name="opsi_a" value="' + esc(q.opsi_a || '') + '" dir="auto" /></div>' +
+          '<div class="field"><label class="label">Pilihan B</label><input class="input" name="opsi_b" value="' + esc(q.opsi_b || '') + '" dir="auto" /></div>' +
+        '</div>' +
+        '<div class="grid-2">' +
+          '<div class="field"><label class="label">Pilihan C</label><input class="input" name="opsi_c" value="' + esc(q.opsi_c || '') + '" dir="auto" /></div>' +
+          '<div class="field"><label class="label">Pilihan D</label><input class="input" name="opsi_d" value="' + esc(q.opsi_d || '') + '" dir="auto" /></div>' +
+        '</div>' +
+        '<div class="grid-2">' +
+          '<div class="field"><label class="label">Pilihan E (Opsional)</label><input class="input" name="opsi_e" value="' + esc(q.opsi_e || '') + '" dir="auto" /></div>' +
+          '<div class="field"><label class="label">Kunci Jawaban</label><select class="input" name="kunci_jawaban">' +
+            ['A', 'B', 'C', 'D', 'E'].map(function (k) { return '<option value="' + k + '"' + (q.kunci_jawaban === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') +
+          '</select></div>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">' +
+          '<button type="button" class="btn btn-outline" data-action="uj-back-to-soal-list" data-uid="' + esc(m.ujian_id) + '" data-judul="' + esc(m.judul) + '">Kembali</button>' +
+          '<button type="submit" class="btn btn-primary">Simpan Perubahan Soal</button>' +
+        '</div>' +
+      '</form>', 'compact');
   };
 
   M._modals.uj_jadwal_form = function (m) {
@@ -694,43 +798,82 @@
 
   document.addEventListener('change', function (e) {
     if (!e.target) return;
-    if (e.target.id === 'ujDocxFile') {
+    var tid = e.target.id;
+
+    // 1. Unggah Template DOCX (Otomatis Ekstrak & Langsung Simpan)
+    if (tid === 'ujDocxFile') {
       var file = e.target.files && e.target.files[0];
       var statusEl = document.getElementById('ujDocxStatus');
-      if (!file || !statusEl) return;
+      var uid = e.target.getAttribute('data-uid');
+      var jdl = e.target.getAttribute('data-judul');
+      if (!file || !statusEl || !uid) return;
 
-      statusEl.innerHTML = 'Mengekstrak soal...';
+      statusEl.innerHTML = 'Mengekstrak dan menyimpan soal ke database...';
       var reader = new FileReader();
-
-      var isDocx = /\.docx$/i.test(file.name);
-      if (isDocx && window.mammoth) {
-        reader.onload = function (ev) {
-          window.mammoth.convertToHtml({ arrayBuffer: ev.target.result }).then(function (res) {
-            var qs = parseQuestionsFromTextOrHtml(res.value || '');
-            us.pendingQuestions = qs;
-            if (!qs.length) {
-              statusEl.innerHTML = '<span style="color:var(--rose);">Format soal tidak terdeteksi. Gunakan format nomor urut: 1. Soal, A. B. C. D. dan KUNCI: A</span>';
-              return;
-            }
-            statusEl.innerHTML = '<span style="color:var(--emerald-text);font-weight:700;">' + qs.length + ' soal berhasil diekstrak! Klik "Simpan & Tambahkan" di bawah.</span>';
-          }).catch(function (err) {
-            statusEl.innerHTML = '<span style="color:var(--rose);">Gagal membaca .docx: ' + esc(err.message || err) + '</span>';
+      reader.onload = function (ev) {
+        var buf = ev.target.result;
+        var pPromise;
+        if (window.mammoth && typeof window.mammoth.convertToHtml === 'function') {
+          pPromise = window.mammoth.convertToHtml({ arrayBuffer: buf }).then(function (res) {
+            return parseQuestionsFromTextOrHtml(res.value || '');
           });
-        };
-        reader.readAsArrayBuffer(file);
-      } else {
-        // Format teks / template biasa
-        reader.onload = function (ev) {
-          var qs = parseQuestionsFromTextOrHtml(ev.target.result || '');
-          us.pendingQuestions = qs;
-          if (!qs.length) {
-            statusEl.innerHTML = '<span style="color:var(--rose);">Format soal tidak terdeteksi. Gunakan format nomor urut: 1. Soal, A. B. C. D. dan KUNCI: A</span>';
+        } else {
+          pPromise = Promise.resolve(parseQuestionsFromTextOrHtml(new TextDecoder('utf-8').decode(buf)));
+        }
+
+        pPromise.then(function (qs) {
+          if (!qs || !qs.length) {
+            statusEl.innerHTML = '<span style="color:var(--rose);">Format soal tidak terbaca. Pastikan ada nomor urut (contoh: 1. Soal) dan KUNCI: A.</span>';
             return;
           }
-          statusEl.innerHTML = '<span style="color:var(--emerald-text);font-weight:700;">' + qs.length + ' soal berhasil diekstrak! Klik "Simpan & Tambahkan" di bawah.</span>';
-        };
-        reader.readAsText(file, 'utf-8');
-      }
+          statusEl.innerHTML = 'Menyimpan ' + qs.length + ' soal...';
+          examApi().saveExamQuestions({ ujian_id: uid, questions: qs }).then(function (r) {
+            if (r && r.ok) {
+              toast(qs.length + ' soal dari Word berhasil ditambahkan!');
+              examApi().getExamQuestions(uid).then(function (qRes) {
+                openModal({ kind: 'uj_soal_form', ujian_id: uid, judul: jdl, questions: (qRes && qRes.items) || [] });
+              });
+            } else {
+              statusEl.innerHTML = '<span style="color:var(--rose);">Gagal menyimpan: ' + esc((r && r.message) || 'Error server') + '</span>';
+            }
+          });
+        }).catch(function (err) {
+          statusEl.innerHTML = '<span style="color:var(--rose);">Gagal membaca Word: ' + esc(err.message || err) + '</span>';
+        });
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // 2. Unggah Gambar di Form Buat Soal Manual
+    else if (tid === 'ujManualImgFile') {
+      var mFile = e.target.files && e.target.files[0];
+      if (!mFile) return;
+      compressQuestionImage(mFile).then(function (b64) {
+        var inpUrl = document.getElementById('ujManualImgUrl');
+        var prevWrap = document.getElementById('ujManualImgPreview');
+        if (inpUrl) inpUrl.value = b64;
+        if (prevWrap) {
+          var pImg = prevWrap.querySelector('img');
+          if (pImg) pImg.src = b64;
+          prevWrap.style.display = b64 ? 'block' : 'none';
+        }
+      });
+    }
+
+    // 3. Unggah Gambar di Form Edit Soal Single
+    else if (tid === 'ujEditImgFile') {
+      var eFile = e.target.files && e.target.files[0];
+      if (!eFile) return;
+      compressQuestionImage(eFile).then(function (b64) {
+        var eInpUrl = document.getElementById('ujEditImgUrl');
+        var ePrevWrap = document.getElementById('ujEditImgPreview');
+        if (eInpUrl) eInpUrl.value = b64;
+        if (ePrevWrap) {
+          var epImg = ePrevWrap.querySelector('img');
+          if (epImg) epImg.src = b64;
+          ePrevWrap.style.display = b64 ? 'block' : 'none';
+        }
+      });
     }
   });
 
@@ -778,7 +921,28 @@
       api.deleteExamQuestion(el.getAttribute('data-id')).then(function (r) {
         toast((r && r.message) || 'Soal dihapus.');
         api.getExamQuestions(suid).then(function (qRes) { openModal({ kind: 'uj_soal_form', ujian_id: suid, judul: sjdl, questions: (qRes && qRes.items) || [] }); });
+        else if (act === 'uj-clear-manual-img') {
+      var mInp = document.getElementById('ujManualImgUrl');
+      var mFileInp = document.getElementById('ujManualImgFile');
+      var mPrev = document.getElementById('ujManualImgPreview');
+      if (mInp) mInp.value = '';
+      if (mFileInp) mFileInp.value = '';
+      if (mPrev) mPrev.style.display = 'none';
+    } else if (act === 'uj-clear-edit-img') {
+      var edInp = document.getElementById('ujEditImgUrl');
+      var edFileInp = document.getElementById('ujEditImgFile');
+      var edPrev = document.getElementById('ujEditImgPreview');
+      if (edInp) edInp.value = '';
+      if (edFileInp) edFileInp.value = '';
+      if (edPrev) edPrev.style.display = 'none';
+    } else if (act === 'uj-back-to-soal-list') {
+      var bUid = el.getAttribute('data-uid'), bJdl = el.getAttribute('data-judul');
+      api.getExamQuestions(bUid).then(function (qRes) {
+        openModal({ kind: 'uj_soal_form', ujian_id: bUid, judul: bJdl, questions: (qRes && qRes.items) || [] });
       });
+    }
+      });
+      
     } else if (act === 'uj-jadwal-new') openModal({ kind: 'uj_jadwal_form', ujian_id: el.getAttribute('data-id'), judul: el.getAttribute('data-judul') });
     else if (act === 'uj-jadwal-edit') {
       var scId = el.getAttribute('data-id');
@@ -856,32 +1020,43 @@
       api.saveExam({ id: form.getAttribute('data-id') || '', judul: String(fd.get('judul') || '').trim(), deskripsi: String(fd.get('deskripsi') || '').trim(), durasi_menit: Number(fd.get('durasi_menit')) || 60, batas_peringatan: Number(fd.get('batas_peringatan')) || 3, acak_soal: !!fd.get('acak_soal'), acak_opsi: !!fd.get('acak_opsi'), tampilkan_nilai: !!fd.get('tampilkan_nilai') }).then(function (r) {
         done(); toast(r && r.ok ? 'Paket ujian tersimpan.' : ((r && r.message) || 'Gagal.')); if (r && r.ok) { closeModal(); loadExamData(state); }
       });
-    } else if (fid === 'ujSoalForm') {
-      var uid = form.getAttribute('data-id'), jdl = form.getAttribute('data-judul');
-      var qs = us.pendingQuestions || [];
+    } // 1. Submit Form Tambah Soal Manual
+    else if (fid === 'ujCreateManualSoalForm') {
+      var mUid = form.getAttribute('data-uid');
+      var mJdl = form.getAttribute('data-judul');
+      var qItem = {
+        tipe: String(fd.get('tipe') || 'PG'),
+        bobot: Number(fd.get('bobot')) || 1,
+        teks_soal: String(fd.get('teks_soal') || '').trim(),
+        gambar_url: String(fd.get('gambar_url') || '').trim(),
+        opsi_a: String(fd.get('opsi_a') || '').trim(),
+        opsi_b: String(fd.get('opsi_b') || '').trim(),
+        opsi_c: String(fd.get('opsi_c') || '').trim(),
+        opsi_d: String(fd.get('opsi_d') || '').trim(),
+        opsi_e: String(fd.get('opsi_e') || '').trim(),
+        kunci_jawaban: String(fd.get('kunci_jawaban') || 'A').toUpperCase()
+      };
 
-      // Jika guru mengetik manual di textarea
-      var rawManual = fd.get('csv') || '';
-      if (!qs.length && rawManual.trim()) {
-        qs = parseQuestionsFromTextOrHtml(rawManual);
+      if (!qItem.teks_soal) {
+        done();
+        return toast('Teks pertanyaan wajib diisi.');
       }
 
-      if (!qs.length) {
+      api.saveExamQuestions({ ujian_id: mUid, questions: [qItem] }).then(function (r) {
         done();
-        return toast('Belum ada soal yang valid untuk disimpan.');
-      }
-
-      api.saveExamQuestions({ ujian_id: uid, questions: qs }).then(function (r) {
-        done();
-        us.pendingQuestions = null;
-        toast(r && r.ok ? (r.saved + ' soal berhasil ditambahkan!') : ((r && r.message) || 'Gagal menyimpan soal.'));
         if (r && r.ok) {
-          api.getExamQuestions(uid).then(function (qRes) {
-            openModal({ kind: 'uj_soal_form', ujian_id: uid, judul: jdl, questions: (qRes && qRes.items) || [] });
+          toast('Soal berhasil ditambahkan ke Bank Soal!');
+          api.getExamQuestions(mUid).then(function (qRes) {
+            openModal({ kind: 'uj_soal_form', ujian_id: mUid, judul: mJdl, questions: (qRes && qRes.items) || [] });
           });
+        } else {
+          toast((r && r.message) || 'Gagal menambahkan soal.');
         }
       });
-    } else if (fid === 'ujEditSingleSoalForm') {
+    }
+
+    // 2. Submit Form Edit Soal Single
+    else if (fid === 'ujEditSingleSoalForm') {
       var qPayload = {
         soal_id: form.getAttribute('data-id'),
         tipe: String(fd.get('tipe') || 'PG'),
@@ -893,15 +1068,19 @@
         opsi_c: String(fd.get('opsi_c') || '').trim(),
         opsi_d: String(fd.get('opsi_d') || '').trim(),
         opsi_e: String(fd.get('opsi_e') || '').trim(),
-        kunci_jawaban: String(fd.get('kunci_jawaban') || '').trim().toUpperCase()
+        kunci_jawaban: String(fd.get('kunci_jawaban') || 'A').trim().toUpperCase()
       };
       var sUid = form.getAttribute('data-uid'), sJdl = form.getAttribute('data-judul');
       api.updateExamQuestion(qPayload).then(function (r) {
-        done(); toast((r && r.message) || 'Soal diperbarui.');
+        done();
+        toast((r && r.message) || 'Soal diperbarui.');
         if (r && r.ok) {
-          api.getExamQuestions(sUid).then(function (qRes) { openModal({ kind: 'uj_soal_form', ujian_id: sUid, judul: sJdl, questions: (qRes && qRes.items) || [] }); });
+          api.getExamQuestions(sUid).then(function (qRes) {
+            openModal({ kind: 'uj_soal_form', ujian_id: sUid, judul: sJdl, questions: (qRes && qRes.items) || [] });
+          });
         }
       });
+    }
     } else if (fid === 'ujJadwalForm') {
       var checkedKelasIds = Array.prototype.slice.call(form.querySelectorAll('input[name="kelas_ids"]:checked')).map(function (c) { return c.value; });
       if (!checkedKelasIds.length && fd.get('kelas_id')) checkedKelasIds.push(String(fd.get('kelas_id')).trim());
