@@ -688,6 +688,7 @@
         reader.readAsText(file, 'utf-8');
       }
     }
+  });
 
   var prevClick = M._handleClick;
   M._handleClick = function (act, el, evt, state, API) {
@@ -835,14 +836,6 @@
             openModal({ kind: 'uj_soal_form', ujian_id: uid, judul: jdl, questions: (qRes && qRes.items) || [] });
           });
         }
-      });
-    }
-      }
-      var uid = form.getAttribute('data-id'), jdl = form.getAttribute('data-judul');
-      if (!qs.length) { done(); return toast('Soal tidak valid.'); }
-      api.saveExamQuestions({ ujian_id: uid, questions: qs }).then(function (r) {
-        done(); toast(r && r.ok ? (r.saved + ' soal disimpan.') : ((r && r.message) || 'Gagal.'));
-        if (r && r.ok) api.getExamQuestions(uid).then(function (qRes) { openModal({ kind: 'uj_soal_form', ujian_id: uid, judul: jdl, questions: (qRes && qRes.items) || [] }); });
       });
     } else if (fid === 'ujEditSingleSoalForm') {
       var qPayload = {
