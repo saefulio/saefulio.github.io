@@ -86,80 +86,114 @@
     try { window.localStorage.removeItem('lms_ans_' + sesiId); } catch (e) {}
   }
 
-  /* ==================== PARSER DOCX / HTML / CSV ==================== */
-  function parseQuestionsFromHtml(html) {
-    var div = document.createElement('div');
-    div.innerHTML = html;
+  /* ==================== PEMBERSIH & PARSER SOAL BERSIH (ANTI-CORRUPT) ==================== */
+  function stripHtmlTags(str) {
+    return String(str || '')
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<xml[\s\S]*?<\/xml>/gi, '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
 
-    var pEls = div.querySelectorAll('p, li, tr, div');
+  function parseQuestionsFromTextOrHtml(rawContent) {
+    var textOnly = '';
+    var imgMap = {};
+
+    if (/<[a-z][\s\S]*>/i.test(rawContent)) {
+      var div = document.createElement('div');
+      div.innerHTML = rawContent;
+
+      // Ambil gambar jika ada
+      var imgs = div.querySelectorAll('img');
+      for (var im = 0; im < imgs.length; im++) {
+        var src = imgs[im].getAttribute('src') || '';
+        if (src.indexOf('data:image') === 0 || /^https?:\/\//i.test(src)) {
+          imgMap[im + 1] = src;
+        }
+      }
+
+      // Bersihkan style, script, dan xml Word
+      var badTags = div.querySelectorAll('style, xml, script, meta, link');
+      for (var b = 0; b < badTags.length; b++) badTags[b].remove();
+      textOnly = div.innerText || div.textContent || '';
+    } else {
+      textOnly = String(rawContent || '');
+    }
+
+    var rawLines = textOnly.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
     var lines = [];
-    if (pEls.length > 0) {
-      for (var p = 0; p < pEls.length; p++) {
-        var el = pEls[p];
-        if (el.tagName === 'DIV' && el.querySelector('p, li, tr')) continue;
-        var img = el.querySelector('img');
-        var imgSrc = img ? img.getAttribute('src') : '';
-        var txt = (el.innerText || el.textContent || '').trim();
-        if (txt || imgSrc) lines.push({ text: txt, img: imgSrc });
-      }
-    }
-    if (!lines.length) {
-      var rawLines = (div.innerText || div.textContent || '').split('\n');
-      for (var r = 0; r < rawLines.length; r++) {
-        var lt = rawLines[r].trim();
-        if (lt) lines.push({ text: lt, img: '' });
-      }
+    for (var r = 0; r < rawLines.length; r++) {
+      var l = rawLines[r].trim();
+      if (l) lines.push(l);
     }
 
-    var items = [], cur = null;
+    var items = [], cur = null, qCount = 0;
+    var isStarted = false;
+
     for (var i = 0; i < lines.length; i++) {
-      var itemLine = lines[i];
-      var line = itemLine.text;
-      var pImg = itemLine.img;
+      var line = lines[i];
 
-      var mQ = line.match(/^(\d+)[\.\)]\s*(.*)/i);
-      if (mQ) {
+      // Lewati baris petunjuk pembuka di template Word
+      if (!isStarted) {
+        var testNum = line.match(/^([0-9]{1,3})[\.\)]\s*(.*)/);
+        if (testNum && !/^(Gunakan|Tulis|Kompatibel|Gambar|Simpan)/i.test(testNum[2])) {
+          isStarted = true;
+        } else {
+          continue;
+        }
+      }
+
+      // Deteksi Nomor Soal: "1." atau "1)"
+      var mQ = line.match(/^([0-9]{1,3})[\.\)]\s*(.*)/);
+      if (mQ && !line.match(/^[A-Ea-e][\.\)]/)) {
         if (cur && cur.teks_soal) items.push(cur);
+        qCount++;
         cur = {
           tipe: 'PG',
-          teks_soal: mQ[2].trim(),
+          urutan: qCount,
+          teks_soal: stripHtmlTags(mQ[2]),
           opsi_a: '', opsi_b: '', opsi_c: '', opsi_d: '', opsi_e: '',
           kunci_jawaban: 'A',
           bobot: 1,
-          gambar_url: pImg || ''
+          gambar_url: imgMap[qCount] || ''
         };
         continue;
       }
 
-      var mOpt = line.match(/^([A-Ea-e])[\.\)]\s*(.*)/i);
+      // Deteksi Opsi: A. / A) / B. dst
+      var mOpt = line.match(/^([A-Ea-e])[\.\)]\s*(.*)/);
       if (mOpt && cur) {
-        var optKey = 'opsi_' + mOpt[1].toLowerCase();
-        cur[optKey] = mOpt[2].trim();
+        var key = 'opsi_' + mOpt[1].toLowerCase();
+        cur[key] = stripHtmlTags(mOpt[2]);
         continue;
       }
 
+      // Deteksi KUNCI: A
       var mKey = line.match(/^KUNCI\s*[:=]\s*([A-Ea-e])/i);
       if (mKey && cur) {
         cur.kunci_jawaban = mKey[1].toUpperCase();
         continue;
       }
 
-      var mBobot = line.match(/^BOBOT\s*[:=]\s*(\d+)/i);
+      // Deteksi BOBOT: 1
+      var mBobot = line.match(/^BOBOT\s*[:=]\s*([0-9]+)/i);
       if (mBobot && cur) {
         cur.bobot = Number(mBobot[1]) || 1;
         continue;
       }
 
-      var mTipe = line.match(/^TIPE\s*[:=]\s*(PG|ESAI)/i);
-      if (mTipe && cur) {
-        cur.tipe = mTipe[1].toUpperCase();
-        continue;
-      }
-
+      // Teks soal bersambung (termasuk tulisan Arab & rumus baris berikutnya)
       if (cur) {
         if (!cur.opsi_a) {
-          cur.teks_soal += (cur.teks_soal ? ' ' : '') + line;
-          if (pImg && !cur.gambar_url) cur.gambar_url = pImg;
+          cur.teks_soal += '\n' + stripHtmlTags(line);
         }
       }
     }
@@ -168,35 +202,45 @@
   }
 
   function downloadDocxTemplate() {
-    var content =
-      '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Template Soal LMS</title>' +
-      '<style>body{font-family:"Times New Roman",serif;font-size:12pt;line-height:1.5;}.arab{font-family:"Traditional Arabic","Amiri",sans-serif;font-size:16pt;direction:rtl;text-align:right;}</style>' +
-      '</head><body>' +
-      '<h2>PANDUAN PENULISAN TEMPLATE SOAL UJIAN (DOCX / WORD)</h2>' +
-      '<p>1. Gunakan format nomor urut: <b>1. Pertanyaan</b> dilanjutkan pilihan <b>A.</b> sampai <b>D.</b>/<b>E.</b> di baris baru.<br/>' +
-      '2. Tulis <b>KUNCI: A/B/C/D/E</b> di bawah opsi.<br/>' +
-      '3. Kompatibel Tulisan Arab (PAI): ketik teks Arab langsung.<br/>' +
-      '4. Kompatibel Rumus Matematika: x², √16, a/b, 6 × 7, dsb.<br/>' +
-      '5. Gambar: Sisipkan (Insert Picture) langsung di bawah pertanyaan.<br/>' +
-      '6. Simpan file sebagai Word Document (.docx) lalu upload pada form Kelola Soal.</p><hr/>' +
-      '<p>1. Hasil dari 15² - 12² adalah...<br/>' +
-      'A. 81<br/>B. 64<br/>C. 49<br/>D. 36<br/>' +
-      'KUNCI: A<br/>BOBOT: 1</p>' +
-      '<p>2. Perhatikan ayat berikut: <span class="arab">إِنَّ مَعَ الْعُسْرِ يُسْرًا</span>. Arti dari ayat tersebut adalah...<br/>' +
-      'A. Bersama kesulitan ada kemudahan<br/>B. Pertolongan Allah itu dekat<br/>C. Sesungguhnya manusia itu rugi<br/>D. Kebajikan itu menghapus dosa<br/>' +
-      'KUNCI: A<br/>BOBOT: 1</p>' +
-      '</body></html>';
+    var txt =
+      "=== PETUNJUK PENYUSUNAN SOAL ===\n" +
+      "- Jangan hapus tanda titik setelah nomor (1.) dan huruf pilihan (A.)\n" +
+      "- Tuliskan KUNCI: A (atau B/C/D/E) di bawah pilihan jawaban.\n" +
+      "- Tulisan Arab (PAI) dan simbol matematika bisa langsung diketik.\n" +
+      "- Gambar dapat disisipkan langsung di Microsoft Word atau Google Docs.\n" +
+      "- Simpan sebagai Word Document (.docx) lalu unggah ke aplikasi.\n\n" +
+      "1. Hasil dari 15² - 12² adalah...\n" +
+      "A. 81\n" +
+      "B. 64\n" +
+      "C. 49\n" +
+      "D. 36\n" +
+      "KUNCI: A\n" +
+      "BOBOT: 1\n\n" +
+      "2. Perhatikan ayat berikut: إِنَّ مَعَ الْعُسْرِ يُسْرًا. Arti dari ayat tersebut adalah...\n" +
+      "A. Bersama kesulitan ada kemudahan\n" +
+      "B. Pertolongan Allah itu dekat\n" +
+      "C. Sesungguhnya manusia itu rugi\n" +
+      "D. Kebajikan itu menghapus dosa\n" +
+      "KUNCI: A\n" +
+      "BOBOT: 1\n\n" +
+      "3. Hitunglah nilai dari √64 + (6 × 7) / 2:\n" +
+      "A. 29\n" +
+      "B. 32\n" +
+      "C. 24\n" +
+      "D. 40\n" +
+      "KUNCI: A\n" +
+      "BOBOT: 1\n";
 
-    var blob = new Blob(['\ufeff' + content], { type: 'application/msword' });
+    var blob = new Blob(["\uFEFF" + txt], { type: "text/plain;charset=utf-8" });
     var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
+    var a = document.createElement("a");
     a.href = url;
-    a.download = 'Template_Soal_LMS_Lengkap.doc';
+    a.download = "Template_Soal_LMS.txt";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    toast('Template soal berhasil diunduh.');
+    toast("Template soal teks/Word berhasil diunduh.");
   }
 
   function fmtRemain(ms) {
@@ -424,7 +468,7 @@
           var opsiList = Array.isArray(q.opsi) ? q.opsi : visualLetters.map(function (k) { return { key: k, text: q['opsi_' + k.toLowerCase()] }; }).filter(function (o) { return !!o.text; });
           optsHtml = opsiList.map(function (opt, idx) {
             var active = curAns === opt.key;
-            return '<button type="button" class="btn btn-block ' + (active ? 'btn-primary' : 'btn-outline') + '" style="justify-content:flex-start;text-align:left;margin-bottom:8px;white-space:normal;line-height:1.45;" data-action="uj-ans-pick" data-qid="' + esc(q.id) + '" data-val="' + esc(opt.key) + '"><strong>' + (visualLetters[idx] || opt.key) + '.</strong>&nbsp;<span style="display:inline-block;">' + esc(opt.text) + '</span></button>';
+            return '<button type="button" class="btn btn-block ' + (active ? 'btn-primary' : 'btn-outline') + '" style="justify-content:flex-start;text-align:left;margin-bottom:8px;white-space:normal;line-height:1.45;" data-action="uj-ans-pick" data-qid="' + esc(q.id) + '" data-val="' + esc(opt.key) + '"><strong>' + (visualLetters[idx] || opt.key) + '.</strong>&nbsp;<span style="display:inline-block;" dir="auto">' + esc(opt.text) + '</span></button>';
           }).join('');
         } else if (q) {
           optsHtml = '<textarea class="input" id="ujEssayInp" data-qid="' + esc(q.id) + '" rows="5" placeholder="Ketik jawaban esai Anda...">' + esc(curAns) + '</textarea>';
@@ -444,7 +488,7 @@
           '<div style="text-align:right;"><div style="font-size:11px;color:var(--text-muted);">Peringatan</div>' + badge(sess.strikes + ' / ' + sess.strikeLimit, sess.strikes > 0 ? 'b-rose' : 'b-emerald') + '</div></div>' +
           (q ? '<div class="card"><div style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;">Soal ' + (sess.index + 1) + ' / ' + sess.soal.length + ' &bull; ' + esc(q.tipe) + '</div>' +
             (q.gambar_url ? '<div style="margin-bottom:10px;"><img src="' + esc(q.gambar_url) + '" alt="Gambar Soal" style="max-width:100%;max-height:220px;border-radius:12px;border:1px solid var(--border);" /></div>' : '') +
-            '<p style="font-size:14.5px;font-weight:600;line-height:1.55;margin-bottom:14px;">' + esc(q.teks_soal) + '</p>' + optsHtml +
+            '<div style="font-size:15px;font-weight:600;line-height:1.6;margin-bottom:16px;white-space:pre-wrap;" dir="auto">' + esc(q.teks_soal) + '</div>' + optsHtml +
             '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:14px;"><button type="button" class="btn btn-outline btn-sm" data-action="uj-prev"' + (sess.index === 0 ? ' disabled' : '') + '>&larr; Sebelumnya</button>' +
             (sess.index < sess.soal.length - 1 ? '<button type="button" class="btn btn-primary btn-sm" data-action="uj-next">Berikutnya &rarr;</button>' : '<button type="button" class="btn btn-emerald btn-sm" data-action="uj-submit-ask">Kumpulkan</button>') + '</div>' +
             paletteHtml + '</div>' : '<div class="card">Tidak ada soal.</div>') +
@@ -611,53 +655,39 @@
       var statusEl = document.getElementById('ujDocxStatus');
       if (!file || !statusEl) return;
 
-      var renderToCsv = function (qs) {
-        if (!qs.length) {
-          statusEl.innerHTML = '<span style="color:var(--rose);">Tidak menemukan soal yang sesuai format. Pastikan format: 1. Pertanyaan, A. Opsi, dan KUNCI: A.</span>';
-          return;
-        }
-        statusEl.innerHTML = '<span style="color:var(--emerald-text);font-weight:700;">' + qs.length + ' soal berhasil diekstrak! Klik Simpan di bawah.</span>';
-        var csvLines = qs.map(function (q) {
-          var safe = function (s) { return '"' + String(s || '').replace(/"/g, '""') + '"'; };
-          return [q.tipe || 'PG', safe(q.teks_soal), safe(q.opsi_a), safe(q.opsi_b), safe(q.opsi_c), safe(q.opsi_d), safe(q.opsi_e), q.kunci_jawaban || 'A', q.bobot || 1, safe(q.gambar_url || '')].join(',');
-        });
-        var area = document.getElementById('ujSoalCsvArea');
-        if (area) area.value = csvLines.join('\n');
-      };
-
-      statusEl.innerHTML = 'Memproses file template soal...';
+      statusEl.innerHTML = 'Mengekstrak soal...';
       var reader = new FileReader();
-      reader.onload = function (ev) {
-        var buf = ev.target.result;
-        var u8 = new Uint8Array(buf);
-        var isZip = (u8.length > 2 && u8[0] === 0x50 && u8[1] === 0x4B); // Header ZIP / DOCX
-        var isBinaryDoc = (u8.length > 4 && u8[0] === 0xD0 && u8[1] === 0xCF && u8[2] === 0x11 && u8[3] === 0xE0); // Header Word 97-2003
 
-        if (isZip) {
-          if (!window.mammoth || typeof window.mammoth.convertToHtml !== 'function') {
-            statusEl.innerHTML = '<span style="color:var(--rose);">Library Mammoth sedang dimuat, coba beberapa detik lagi.</span>';
+      var isDocx = /\.docx$/i.test(file.name);
+      if (isDocx && window.mammoth) {
+        reader.onload = function (ev) {
+          window.mammoth.convertToHtml({ arrayBuffer: ev.target.result }).then(function (res) {
+            var qs = parseQuestionsFromTextOrHtml(res.value || '');
+            us.pendingQuestions = qs;
+            if (!qs.length) {
+              statusEl.innerHTML = '<span style="color:var(--rose);">Format soal tidak terdeteksi. Gunakan format nomor urut: 1. Soal, A. B. C. D. dan KUNCI: A</span>';
+              return;
+            }
+            statusEl.innerHTML = '<span style="color:var(--emerald-text);font-weight:700;">' + qs.length + ' soal berhasil diekstrak! Klik "Simpan & Tambahkan" di bawah.</span>';
+          }).catch(function (err) {
+            statusEl.innerHTML = '<span style="color:var(--rose);">Gagal membaca .docx: ' + esc(err.message || err) + '</span>';
+          });
+        };
+        reader.readAsArrayBuffer(file);
+      } else {
+        // Format teks / template biasa
+        reader.onload = function (ev) {
+          var qs = parseQuestionsFromTextOrHtml(ev.target.result || '');
+          us.pendingQuestions = qs;
+          if (!qs.length) {
+            statusEl.innerHTML = '<span style="color:var(--rose);">Format soal tidak terdeteksi. Gunakan format nomor urut: 1. Soal, A. B. C. D. dan KUNCI: A</span>';
             return;
           }
-          window.mammoth.convertToHtml({ arrayBuffer: buf }).then(function (result) {
-            renderToCsv(parseQuestionsFromHtml(result.value || ''));
-          }).catch(function (err) {
-            statusEl.innerHTML = '<span style="color:var(--rose);">Gagal membaca Word .docx: ' + esc(err.message || err) + '</span>';
-          });
-        } else if (isBinaryDoc) {
-          statusEl.innerHTML = '<span style="color:var(--rose);">Format .doc lama (Word 97-2003) tidak didukung. Buka file di Microsoft Word lalu pilih <b>Save As &rarr; Word Document (*.docx)</b>.</span>';
-        } else {
-          // File HTML template / format teks
-          try {
-            var decodedHtml = new TextDecoder('utf-8').decode(buf);
-            renderToCsv(parseQuestionsFromHtml(decodedHtml));
-          } catch (te) {
-            statusEl.innerHTML = '<span style="color:var(--rose);">Gagal membaca isi template. Pastikan file disimpan dalam format .docx</span>';
-          }
-        }
-      };
-      reader.readAsArrayBuffer(file);
+          statusEl.innerHTML = '<span style="color:var(--emerald-text);font-weight:700;">' + qs.length + ' soal berhasil diekstrak! Klik "Simpan & Tambahkan" di bawah.</span>';
+        };
+        reader.readAsText(file, 'utf-8');
+      }
     }
-  });
 
   var prevClick = M._handleClick;
   M._handleClick = function (act, el, evt, state, API) {
@@ -782,25 +812,31 @@
         done(); toast(r && r.ok ? 'Paket ujian tersimpan.' : ((r && r.message) || 'Gagal.')); if (r && r.ok) { closeModal(); loadExamData(state); }
       });
     } else if (fid === 'ujSoalForm') {
-      var rawCsv = fd.get('csv') || '';
-      var lines = String(rawCsv).replace(/\r/g, '').split('\n').filter(function (l) { return l.trim() !== ''; });
-      var qs = [];
-      for (var li = 0; li < lines.length; li++) {
-        var c = lines[li].split(',');
-        if (c.length >= 2) {
-          qs.push({
-            tipe: String(c[0] || 'PG').toUpperCase(),
-            teks_soal: (c[1] || '').replace(/^"|"$/g, ''),
-            opsi_a: (c[2] || '').replace(/^"|"$/g, ''),
-            opsi_b: (c[3] || '').replace(/^"|"$/g, ''),
-            opsi_c: (c[4] || '').replace(/^"|"$/g, ''),
-            opsi_d: (c[5] || '').replace(/^"|"$/g, ''),
-            opsi_e: (c[6] || '').replace(/^"|"$/g, ''),
-            kunci_jawaban: String(c[7] || '').toUpperCase().trim(),
-            bobot: Number(c[8]) || 1,
-            gambar_url: (c[9] || '').replace(/^"|"$/g, '')
+      var uid = form.getAttribute('data-id'), jdl = form.getAttribute('data-judul');
+      var qs = us.pendingQuestions || [];
+
+      // Jika guru mengetik manual di textarea
+      var rawManual = fd.get('csv') || '';
+      if (!qs.length && rawManual.trim()) {
+        qs = parseQuestionsFromTextOrHtml(rawManual);
+      }
+
+      if (!qs.length) {
+        done();
+        return toast('Belum ada soal yang valid untuk disimpan.');
+      }
+
+      api.saveExamQuestions({ ujian_id: uid, questions: qs }).then(function (r) {
+        done();
+        us.pendingQuestions = null;
+        toast(r && r.ok ? (r.saved + ' soal berhasil ditambahkan!') : ((r && r.message) || 'Gagal menyimpan soal.'));
+        if (r && r.ok) {
+          api.getExamQuestions(uid).then(function (qRes) {
+            openModal({ kind: 'uj_soal_form', ujian_id: uid, judul: jdl, questions: (qRes && qRes.items) || [] });
           });
         }
+      });
+    }
       }
       var uid = form.getAttribute('data-id'), jdl = form.getAttribute('data-judul');
       if (!qs.length) { done(); return toast('Soal tidak valid.'); }
