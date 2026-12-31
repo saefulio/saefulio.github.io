@@ -650,6 +650,10 @@
     }
     body.exam-lock .st-top, body.exam-lock .st-bottom, body.exam-lock .to-top-btn { display: none !important; }
     body.exam-lock .st-body { padding: 14px; }
+    /* Anti Screenshot: Layar menghitam dan buram saat kehilangan fokus layar / dicetak */
+    body.exam-lock { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    html.window-blur body.exam-lock #app { filter: blur(28px) grayscale(1); opacity: 0.05; pointer-events: none; transition: filter 0.1s ease; }
+    @media print { body.exam-lock * { display: none !important; } }
 
     /* ========== TOAST & TOOLTIP ========== */
     .tooltip {
