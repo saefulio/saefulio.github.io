@@ -995,10 +995,38 @@
 
   M._modals.ba_pk_form = function () {
     var ov = ms.master.data || {};
+    var kList = (ov.kelas || []).filter(function (k) {
+      return String(k.status || 'AKTIF').toUpperCase() === 'AKTIF';
+    }).slice().sort(function (a, b) {
+      return String(a.nama_kelas || '').localeCompare(String(b.nama_kelas || ''), 'id', { numeric: true });
+    });
+    var mList = (ov.mapel || []).filter(function (m) {
+      return String(m.status || 'AKTIF').toUpperCase() === 'AKTIF';
+    });
+
+    var tktSeen = {}, tktButtons = [];
+    kList.forEach(function (k) {
+      var t = String(k.tingkat_id || '').trim();
+      if (t && !tktSeen[t]) {
+        tktSeen[t] = true;
+        var lbl = t.replace(/^TKT-/i, 'Kls ');
+        tktButtons.push('<button type="button" class="btn btn-soft btn-xs" data-action="ba-pk-toggle-tkt" data-tkt="' + esc(t) + '">' + esc(lbl) + '</button>');
+      }
+    });
+
+    var kChecks = kList.length ? kList.map(function (k) {
+      return '<label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface-elev);cursor:pointer;font-size:12.5px;font-weight:600;">' +
+        '<input type="checkbox" name="kelas_ids" value="' + esc(k.id) + '" data-tkt="' + esc(k.tingkat_id || '') + '" />' +
+        '<span>' + esc(k.nama_kelas) + '</span>' +
+      '</label>';
+    }).join('') : '<div style="font-size:12px;color:var(--text-muted);">Belum ada kelas aktif pada TA ini.</div>';
+
     return modalShell('Atur Pengajar Kelas', '<form id="baPkForm">' +
-      '<div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + (ov.kelas || []).map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="field"><label class="label">Mata Pelajaran</label><select class="input" name="mapel_id" required>' + (ov.mapel || []).map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label class="label">Guru</label><select class="input" name="guru_id" required>' + ms.master.guruList.map(function (g) { return '<option value="' + esc(g.id) + '">' + esc(g.nama_lengkap) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label class="label">Mata Pelajaran</label><select class="input" name="mapel_id" required>' + mList.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label class="label" style="flex-wrap:wrap;gap:6px;"><span>Target Kelas (pilih 1 atau banyak)</span>' +
+        (kList.length > 1 ? '<span style="display:inline-flex;gap:4px;flex-wrap:wrap;">' + tktButtons.join('') + '<button type="button" class="btn btn-soft btn-xs" data-action="ba-pk-toggle-all">Pilih Semua</button></span>' : '') +
+      '</label><div id="baPkKelasWrap" style="display:flex;flex-wrap:wrap;gap:6px;max-height:175px;overflow-y:auto;padding:6px;border:1px solid var(--border);border-radius:12px;">' + kChecks + '</div></div>' +
       '<button type="submit" class="btn btn-primary btn-block">Simpan Pengajar</button></form>', 'compact');
   };
 
@@ -1198,6 +1226,22 @@
       });
     } else if (act === 'ba-pk-new') {
       openModal({ kind: 'ba_pk_form' });
+      } else if (act === 'ba-pk-toggle-all') {
+      var pkWrap = document.getElementById('baPkKelasWrap');
+      if (pkWrap) {
+        var boxes = pkWrap.querySelectorAll('input[name="kelas_ids"]');
+        var allOn = boxes.length > 0 && Array.prototype.every.call(boxes, function (b) { return b.checked; });
+        Array.prototype.forEach.call(boxes, function (b) { b.checked = !allOn; });
+        el.textContent = allOn ? 'Pilih Semua' : 'Batal Semua';
+      }
+    } else if (act === 'ba-pk-toggle-tkt') {
+      var tkt = el.getAttribute('data-tkt') || '';
+      var pkWrap2 = document.getElementById('baPkKelasWrap');
+      if (pkWrap2 && tkt) {
+        var tBoxes = pkWrap2.querySelectorAll('input[name="kelas_ids"][data-tkt="' + tkt + '"]');
+        var allTktOn = tBoxes.length > 0 && Array.prototype.every.call(tBoxes, function (b) { return b.checked; });
+        Array.prototype.forEach.call(tBoxes, function (b) { b.checked = !allTktOn; });
+      }
     } else if (act === 'ba-pk-del') {
       openModal({
         kind: 'ba_confirm_delete',
@@ -1472,7 +1516,19 @@
     } else if (fid === 'baMapelForm') {
       API.saveMapel({ id: form.getAttribute('data-id') || '', kode: String(fd.get('kode') || '').trim(), nama_mapel: String(fd.get('nama_mapel') || '').trim(), status: String(fd.get('status') || 'AKTIF') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API, ms.master.selectedTaId, true); } });
     } else if (fid === 'baPkForm') {
-      API.savePengajarKelas({ tahun_ajaran_id: ms.master.selectedTaId, kelas_id: String(fd.get('kelas_id') || ''), mapel_id: String(fd.get('mapel_id') || ''), guru_id: String(fd.get('guru_id') || '') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadMaster(state, API, ms.master.selectedTaId, true); } });
+      var pkKelasIds = fd.getAll('kelas_ids');
+      if (!pkKelasIds.length) { done(); return toast('Pilih minimal 1 kelas.'); }
+      API.savePengajarKelas({
+        tahun_ajaran_id: ms.master.selectedTaId,
+        kelas_ids: pkKelasIds,
+        kelas_id: pkKelasIds[0],
+        mapel_id: String(fd.get('mapel_id') || ''),
+        guru_id: String(fd.get('guru_id') || '')
+      }).then(function (r) {
+        done();
+        toast((r && r.message) || 'Selesai.');
+        if (r && r.ok) { closeModal(); loadMaster(state, API, ms.master.selectedTaId, true); }
+      });
     } else if (fid === 'baPrgForm') {
       API.saveProgram({ id: form.getAttribute('data-id') || '', kode: String(fd.get('kode') || '').trim(), nama_program: String(fd.get('nama_program') || '').trim(), target_nominal: Number(fd.get('target_nominal')) || 0, nama_penerima_fisik: String(fd.get('nama_penerima_fisik') || '').trim(), status: String(fd.get('status') || 'AKTIF') }).then(function (r) { done(); toast((r && r.message) || 'Selesai.'); if (r && r.ok) { closeModal(); loadProgramsMaster(state, API, true); } });
     } else if (fid === 'baSettingsForm') {
