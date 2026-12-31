@@ -788,15 +788,31 @@
         '</div>' +
       '</div>', 'compact');
   };
+
+  function getMapelOptionsForKelas(kelasId) {
+    var akd = ap.ak.data || {}, abd = ap.abs.data || {};
+    var pairs = Array.isArray(akd.pengajar_pairs) ? akd.pengajar_pairs : [];
+    if (pairs.length && kelasId) {
+      var seen = {}, list = [];
+      for (var i = 0; i < pairs.length; i++) {
+        if (pairs[i].kelas_id === kelasId && !seen[pairs[i].mapel_id]) {
+          seen[pairs[i].mapel_id] = true;
+          list.push({ id: pairs[i].mapel_id, nama_mapel: pairs[i].nama_mapel });
+        }
+      }
+      return list;
+    }
+    return (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
+  }
   
   M._modals.ap_mat_form = function () {
     var akd = ap.ak.data || {}, abd = ap.abs.data || {};
     var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
-    var mOpts = (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
+    var mOpts = getMapelOptionsForKelas(kOpts[0] ? kOpts[0].id : '');
     var hasDrive = !!akd.drive_info;
     return modalShell('Tambah Materi Ajar', '<form id="apMatForm">' +
-      '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + (kOpts.length ? kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') : '<option value="">Memuat kelas...</option>') + '</select></div>' +
-      '<div class="field"><label class="label">Mapel</label><select class="input" name="mapel_id" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Memuat mapel...</option>') + '</select></div></div>' +
+      '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" data-ak-kelas-select="1" required>' + (kOpts.length ? kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') : '<option value="">Belum ada kelas</option>') + '</select></div>' +
+      '<div class="field"><label class="label">Mapel</label><select class="input" id="apModalMapelSel" name="mapel_id" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Belum ditugaskan Admin</option>') + '</select></div></div>' +
       '<div class="field"><label class="label">Judul Materi</label><input class="input" name="judul" required /></div>' +
       '<div class="field"><label class="label"><span>Upload File ke Drive Saya (maks. 2 MB)</span>' + (hasDrive ? '<span class="badge b-emerald">Drive Siap</span>' : '<span class="badge b-amber">Drive Belum Terhubung</span>') + '</label>' +
         '<input type="file" class="input" name="file_materi"' + (hasDrive ? '' : ' disabled') + ' /></div>' +
@@ -807,10 +823,10 @@
   M._modals.ap_tgs_form = function () {
     var akd = ap.ak.data || {}, abd = ap.abs.data || {};
     var kOpts = (akd.kelas_options && akd.kelas_options.length) ? akd.kelas_options : (abd.kelas_options || []);
-    var mOpts = (akd.mapel_options && akd.mapel_options.length) ? akd.mapel_options : (abd.mapel_options || []);
+    var mOpts = getMapelOptionsForKelas(kOpts[0] ? kOpts[0].id : '');
     return modalShell('Buat Tugas Kelas', '<form id="apTgsForm">' +
-      '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" required>' + (kOpts.length ? kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') : '<option value="">Memuat kelas...</option>') + '</select></div>' +
-      '<div class="field"><label class="label">Mapel</label><select class="input" name="mapel_id" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Memuat mapel...</option>') + '</select></div></div>' +
+      '<div class="grid-2"><div class="field"><label class="label">Kelas</label><select class="input" name="kelas_id" data-ak-kelas-select="1" required>' + (kOpts.length ? kOpts.map(function (k) { return '<option value="' + esc(k.id) + '">' + esc(k.nama_kelas) + '</option>'; }).join('') : '<option value="">Belum ada kelas</option>') + '</select></div>' +
+      '<div class="field"><label class="label">Mapel</label><select class="input" id="apModalMapelSel" name="mapel_id" required>' + (mOpts.length ? mOpts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('') : '<option value="">Belum ditugaskan Admin</option>') + '</select></div></div>' +
       '<div class="field"><label class="label">Judul Tugas</label><input class="input" name="judul" required /></div>' +
       '<div class="field"><label class="label">Tenggat</label><input class="input" type="date" name="tenggat" required value="' + esc(todayISO()) + '" /></div>' +
       '<div class="field"><label class="label">Instruksi</label><textarea class="input" name="instruksi" rows="3"></textarea></div>' +
@@ -853,6 +869,16 @@
   document.addEventListener('change', function (e) {
     if (!e.target) return;
     var tid = e.target.id;
+    if (e.target.getAttribute && e.target.getAttribute('data-ak-kelas-select') === '1') {
+      var mSel = document.getElementById('apModalMapelSel');
+      if (mSel) {
+        var opts = getMapelOptionsForKelas(e.target.value);
+        mSel.innerHTML = opts.length
+          ? opts.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama_mapel) + '</option>'; }).join('')
+          : '<option value="">Belum ditugaskan Admin</option>';
+      }
+      return;
+    }
     if (tid === 'apAiModeSel') {
       var frm = document.getElementById('apAiForm');
       if (frm) {
